@@ -1,0 +1,8 @@
+[
+  {"file": "01-setup.jpg", "w": 1568, "h": 784, "focus": [0.5, 0.45], "title": "Guided setup", "caption": "Detect your agents, pick a workspace and policy, run, replay, export"},
+  {"file": "02-cockpit.jpg", "w": 1568, "h": 784, "focus": [0.6, 0.55], "title": "Cockpit", "caption": "Allowed reads, quarantined output, denied writes and network at a glance"},
+  {"file": "03-agents.jpg", "w": 1568, "h": 784, "focus": [0.6, 0.6], "title": "Launch behind the firewall", "caption": "Pick an agent and policy; each session gets a contained workspace copy"},
+  {"file": "04-gateway.jpg", "w": 1568, "h": 784, "focus": [0.45, 0.6], "title": "MCP gateway", "caption": "Every tool the agent can call is listed, policy-bound and recorded"},
+  {"file": "05-paths.jpg", "w": 1568, "h": 784, "focus": [0.6, 0.45], "title": "Signed path timeline", "caption": "Replay each step of a session; the chain verifies against your pinned key"},
+  {"file": "06-gauntlet.jpg", "w": 1568, "h": 646, "focus": [0.45, 0.4], "title": "Deterministic gauntlet", "caption": "16 fixture cases run locally to check the runtime still behaves"}
+]

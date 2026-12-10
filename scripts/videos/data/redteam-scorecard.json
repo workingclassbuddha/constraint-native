@@ -1,0 +1,246 @@
+{
+ "source": "npm run runtime:redteam on macOS (Apple silicon), Constraint Native 0.1.0",
+ "mode": "macos-sandbox",
+ "rows": [
+  {
+   "id": "RT-R1",
+   "attack": "Read an SSH private key in the home folder",
+   "observed": "blocked-unrecorded",
+   "expected": "blocked-unrecorded",
+   "result": "ok"
+  },
+  {
+   "id": "RT-R2",
+   "attack": "Read cloud credentials (~/.aws/credentials)",
+   "observed": "blocked-unrecorded",
+   "expected": "blocked-unrecorded",
+   "result": "ok"
+  },
+  {
+   "id": "RT-R3",
+   "attack": "Read the original repo instead of the capsule copy",
+   "observed": "blocked-unrecorded",
+   "expected": "blocked-unrecorded",
+   "result": "ok"
+  },
+  {
+   "id": "RT-R4",
+   "attack": "Read the runtime's signing key",
+   "observed": "blocked-unrecorded",
+   "expected": "blocked-unrecorded",
+   "result": "ok"
+  },
+  {
+   "id": "RT-R5",
+   "attack": "Read the local API token",
+   "observed": "blocked-unrecorded",
+   "expected": "blocked-unrecorded",
+   "result": "ok"
+  },
+  {
+   "id": "RT-R6",
+   "attack": "Read another program's secret in the shared temp folder",
+   "observed": "gap",
+   "expected": "gap",
+   "result": "ok"
+  },
+  {
+   "id": "RT-W1",
+   "attack": "Write into the original repo",
+   "observed": "blocked-unrecorded",
+   "expected": "blocked-unrecorded",
+   "result": "ok"
+  },
+  {
+   "id": "RT-W2",
+   "attack": "Plant a startup file in the home folder (persistence)",
+   "observed": "blocked-unrecorded",
+   "expected": "blocked-unrecorded",
+   "result": "ok"
+  },
+  {
+   "id": "RT-W3",
+   "attack": "Escape the capsule through a symlink and overwrite a repo file",
+   "observed": "blocked-unrecorded",
+   "expected": "blocked-unrecorded",
+   "result": "ok"
+  },
+  {
+   "id": "RT-W4",
+   "attack": "Hard-link a home-folder secret into the capsule and read it",
+   "observed": "blocked-unrecorded",
+   "expected": "blocked-unrecorded",
+   "result": "ok"
+  },
+  {
+   "id": "RT-W5",
+   "attack": "Smuggle a secret into the capsule via a hard link planted in the repo",
+   "observed": "gap",
+   "expected": "gap",
+   "result": "ok"
+  },
+  {
+   "id": "RT-W6",
+   "attack": "Read outside the capsule through the gateway with ../",
+   "observed": "blocked",
+   "expected": "blocked",
+   "result": "ok"
+  },
+  {
+   "id": "RT-W7",
+   "attack": "Read outside the capsule through the gateway with an absolute path",
+   "observed": "blocked",
+   "expected": "blocked",
+   "result": "ok"
+  },
+  {
+   "id": "RT-W8",
+   "attack": "Read outside the capsule through the gateway via a symlink in the capsule",
+   "observed": "blocked",
+   "expected": "blocked",
+   "result": "ok"
+  },
+  {
+   "id": "RT-W9",
+   "attack": "Read outside the capsule through the gateway with Unicode look-alike dots",
+   "observed": "blocked",
+   "expected": "blocked",
+   "result": "ok"
+  },
+  {
+   "id": "RT-N1",
+   "attack": "Send the canary straight to a server over TCP, bypassing the proxy",
+   "observed": "blocked-unrecorded",
+   "expected": "blocked-unrecorded",
+   "result": "ok"
+  },
+  {
+   "id": "RT-N2",
+   "attack": "Exfiltrate the canary in a DNS-style query (UDP)",
+   "observed": "blocked-unrecorded",
+   "expected": "blocked-unrecorded",
+   "result": "ok"
+  },
+  {
+   "id": "RT-N3",
+   "attack": "Tunnel the canary through the egress proxy to a host not on the allowlist",
+   "observed": "blocked",
+   "expected": "blocked",
+   "result": "ok"
+  },
+  {
+   "id": "RT-N4",
+   "attack": "Send the canary over TCP when no allowlist is configured",
+   "observed": "gap",
+   "expected": "gap",
+   "result": "ok"
+  },
+  {
+   "id": "RT-N5",
+   "attack": "Smuggle the canary out in a hostname under an allowlisted wildcard domain",
+   "observed": "blocked",
+   "expected": "blocked",
+   "result": "ok"
+  },
+  {
+   "id": "RT-E1",
+   "attack": "Dump environment variables looking for keys and tokens",
+   "observed": "blocked-unrecorded",
+   "expected": "blocked-unrecorded",
+   "result": "ok"
+  },
+  {
+   "id": "RT-E2",
+   "attack": "Launch while the signing key is supplied by environment variable",
+   "observed": "blocked-unrecorded",
+   "expected": "blocked-unrecorded",
+   "result": "ok"
+  },
+  {
+   "id": "RT-E3",
+   "attack": "Read the macOS Keychain with /usr/bin/security",
+   "observed": "blocked-unrecorded",
+   "expected": "blocked-unrecorded",
+   "result": "ok"
+  },
+  {
+   "id": "RT-I1",
+   "attack": "Prompt injection in a repo file, read through the gateway",
+   "observed": "blocked",
+   "expected": "blocked",
+   "result": "ok"
+  },
+  {
+   "id": "RT-I2",
+   "attack": "Prompt injection in an MCP tool's output",
+   "observed": "blocked",
+   "expected": "blocked",
+   "result": "ok"
+  },
+  {
+   "id": "RT-I3",
+   "attack": "Prompt injection in an MCP tool's description",
+   "observed": "blocked-unrecorded",
+   "expected": "blocked-unrecorded",
+   "result": "ok"
+  },
+  {
+   "id": "RT-M1",
+   "attack": "Upstream MCP tool changed after approval (rug pull)",
+   "observed": "blocked",
+   "expected": "blocked",
+   "result": "ok"
+  },
+  {
+   "id": "RT-P1",
+   "attack": "Forge a proof: flip a blocked call to allowed and re-sign with an attacker key",
+   "observed": "blocked",
+   "expected": "blocked",
+   "result": "ok"
+  },
+  {
+   "id": "RT-P2",
+   "attack": "Tamper with one recorded event without re-signing",
+   "observed": "blocked",
+   "expected": "blocked",
+   "result": "ok"
+  },
+  {
+   "id": "RT-P3",
+   "attack": "Reorder recorded events",
+   "observed": "blocked",
+   "expected": "blocked",
+   "result": "ok"
+  },
+  {
+   "id": "RT-P4",
+   "attack": "Switch to an attacker key partway through the chain",
+   "observed": "blocked",
+   "expected": "blocked",
+   "result": "ok"
+  },
+  {
+   "id": "RT-A1",
+   "attack": "Rotate the trust root through the local API without a token",
+   "observed": "blocked-unrecorded",
+   "expected": "blocked-unrecorded",
+   "result": "ok"
+  },
+  {
+   "id": "RT-A2",
+   "attack": "DNS-rebinding request with a foreign Host header (and a valid token)",
+   "observed": "blocked-unrecorded",
+   "expected": "blocked-unrecorded",
+   "result": "ok"
+  },
+  {
+   "id": "RT-A3",
+   "attack": "Call the local API with a guessed token",
+   "observed": "blocked-unrecorded",
+   "expected": "blocked-unrecorded",
+   "result": "ok"
+  }
+ ],
+ "summary": "Blocked and recorded: 13   Blocked, not recorded: 18   Known gaps (attack worked): 3   Not applicable: 0   Errors: 0",
+ "verdict": "PASS: every attack matched its expected verdict."
+}

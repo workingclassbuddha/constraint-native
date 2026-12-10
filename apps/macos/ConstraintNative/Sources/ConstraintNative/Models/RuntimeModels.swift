@@ -395,7 +395,7 @@ struct AgentPreflight: Decodable {
 
 typealias HermesPreflight = AgentPreflight
 
-/// What an adapter actually contains (Phase 2.1). `basis` lists the evidence behind each value.
+/// What an adapter actually contains. `basis` lists the evidence behind each value.
 struct ContainmentCapabilities: Decodable {
   let nativeTools: String
   let nativeToolsGoverned: Bool?

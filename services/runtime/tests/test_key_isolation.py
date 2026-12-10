@@ -1,8 +1,4 @@
-"""Phase 1 Task 2a: keep the signing key (and other runtime secrets) away from the agent.
-
-Threats: T-K1 (agent obtains the key), T-K2 (agent edits the proof DB), T-S2 (agent knows the canary).
-Claims: C-P5, C-W4.
-"""
+"""Keep the signing key (and other runtime secrets) away from the agent."""
 
 from __future__ import annotations
 
@@ -189,7 +185,7 @@ def test_generated_agent_configs_never_contain_key_material(clean_trust_env: Pat
 
     from runtime.session_broker import SessionBroker
 
-    # Task 2b: configs now point at a session broker rather than embedding gateway settings.
+    # Configs now point at a session broker rather than embedding gateway settings.
     broker = SessionBroker(store=_store, session_id="s1", path_key="agent_s1", grant_id="grant", workspace=tmp_path, source="real_mcp_gateway", canaries={}).start()
     try:
         _, claude_config = gateway._prepare_claude_home("s1", broker)

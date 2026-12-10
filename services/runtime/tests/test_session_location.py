@@ -1,4 +1,4 @@
-"""Phase 2.2 prerequisite (design decision 4): session folders live in the private state dir, not in the repo.
+"""Prerequisite for the macOS sandbox: session folders live in the private state dir, not in the repo.
 
 An agent whose working directory is inside <repo>/.cna can reach the real repository with `cd ../../..`.
 """

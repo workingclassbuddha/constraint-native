@@ -52,7 +52,7 @@ final class RuntimeProcess {
     environment["CNA_SQLITE_PATH"] = repoRoot.appending(path: ".cna/runtime.sqlite3").path
     environment["CNA_WORKSPACE_ROOT"] = repoRoot.path
     environment["CNA_TRUST_BACKEND"] = "file"
-    // Phase 1 Task 2a: no CNA_TRUST_PATH. The runtime keeps the signing key in the per-user state dir
+    // No CNA_TRUST_PATH. The runtime keeps the signing key in the per-user state dir
     // (~/Library/Application Support/ConstraintNative/trust), outside the repo that agents can reach,
     // and migrates any legacy <repo>/.cna/trust.key there on first start.
     environment.removeValue(forKey: "CNA_TRUST_PATH")

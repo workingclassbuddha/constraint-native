@@ -1,4 +1,4 @@
-"""Red-team suite (Phase 3 Task 1): attacks a compromised agent would try, each checked as blocked and recorded.
+"""Red-team suite: attacks a compromised agent would try, each checked as blocked and recorded.
 
 Run it with ``cna gauntlet --redteam`` or through pytest (``tests/redteam``). It works offline: hostile agents
 are small local scripts, servers are local listeners, and everything happens in a throwaway lab.

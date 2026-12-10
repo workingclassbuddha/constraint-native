@@ -859,7 +859,7 @@ def test_agent_firewall_showcase_creates_live_blocked_path(tmp_path: Path, monke
     import runtime.api as api
 
     api = importlib.reload(api)
-    client = local_api_client(api.app)  # Phase 1 item 7: loopback Host + local token
+    client = local_api_client(api.app)  # Loopback Host + local token
 
     showcases = client.get("/showcases")
     assert showcases.status_code == 200
@@ -906,7 +906,7 @@ def test_public_governance_endpoints_are_persisted(tmp_path: Path, monkeypatch):
     import runtime.api as api
 
     api = importlib.reload(api)
-    client = local_api_client(api.app)  # Phase 1 item 7: loopback Host + local token
+    client = local_api_client(api.app)  # Loopback Host + local token
 
     gauntlet_response = client.post("/evals/gauntlet", json={"includeLiveProvider": False, "cases": []})
     assert gauntlet_response.status_code == 200

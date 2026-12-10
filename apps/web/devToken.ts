@@ -1,5 +1,5 @@
 // Dev-server only: lets `npm run dev` talk to `npm run runtime:dev`, which requires a local API token
-// (Phase 1 item 7). The runtime writes the token to <state dir>/api-token with 0600 permissions; this mirrors
+// The runtime writes the token to <state dir>/api-token with 0600 permissions; this mirrors
 // runtime/state_paths.py. Lives outside src/ so it can never be bundled into the browser build.
 
 type Env = Record<string, string | undefined>;

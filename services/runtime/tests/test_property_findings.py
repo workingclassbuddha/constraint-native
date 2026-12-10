@@ -1,4 +1,4 @@
-"""Regressions for bugs the property tests found (Phase 3 Task 4). Each one let a rule or a check be dodged.
+"""Regressions for bugs the property tests found. Each one let a rule or a check be dodged.
 
 1. A double leading slash: posixpath.normpath keeps exactly two ("//etc" stays "//etc"), but on Linux and macOS
    it is the same directory as "/etc". A deny scope of "/etc" didn't contain "//etc/passwd".

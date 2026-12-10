@@ -1,6 +1,6 @@
 """An interactive session is finished exactly once, and its signed finish report matches how it was contained.
 
-Found while building the red-team harness (Phase 3):
+Found while building the red-team harness:
 - When an agent exits, the output reader finishes the session; a later stop (or a concurrent one) ran the finish
   code again, signing a second containment report and a second shutdown event into the proof.
 - The finish report always said "policy-only" with no OS sandbox, even for sessions the macOS sandbox wrapped.

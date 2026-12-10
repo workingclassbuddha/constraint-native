@@ -169,9 +169,9 @@ class SessionSetupMixin:
         )
 
     def _apply_agent_sandbox(self, setup: "_AgentSessionSetup", manifest: AgentManifest, command: list[str], allow_unsandboxed: bool) -> tuple[list[str], AgentSession]:
-        """Wrap an interactive agent in the macOS sandbox (Phase 2.2), or refuse (fail closed).
+        """Wrap an interactive agent in the macOS sandbox, or refuse (fail closed).
 
-        Non-macOS stays policy-only (Linux runner is Phase 2.4). On macOS a missing sandbox-exec, a profile that
+        Non-macOS stays policy-only (a Linux sandbox is planned). On macOS a missing sandbox-exec, a profile that
         can't express a needed rule, or a profile sandbox-exec rejects all refuse the launch, unless the user
         explicitly passed allowUnsandboxed, which is then recorded in the session's containment.
         """
@@ -287,7 +287,7 @@ class SessionSetupMixin:
             )
 
     def _assert_signing_key_isolated(self, workspace: Path) -> None:
-        """Refuse to launch an agent that could reach the governance signing key (threat T-K1).
+        """Refuse to launch an agent that could reach the governance signing key.
 
         Refused when the key is supplied by environment variable (it would have to be handed to the gateway
         subprocess, whose config the agent can read), or when the file-backed key lives inside the workspace

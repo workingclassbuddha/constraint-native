@@ -46,7 +46,7 @@ select = ["F", "E9", "B"]
 
 [tool.mypy]
 python_version = "3.11"
-# --strict on the security-critical modules (Phase 3 Task 3); see npm run runtime:typecheck for the list.
+# --strict on the security-critical modules; see npm run runtime:typecheck for the list.
 strict = true
 warn_unused_ignores = true
 

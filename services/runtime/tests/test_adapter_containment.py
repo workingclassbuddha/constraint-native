@@ -1,7 +1,4 @@
-"""Phase 2.1: each session says exactly what was contained, per adapter, and never more than was verified.
-
-Threat T-C5 (overstating), T-C1/T-C2 (native tools); claims C-W1, C-W7, C-W8, C-W9.
-"""
+"""Each session says exactly what was contained, per adapter, and never more than was verified."""
 
 from __future__ import annotations
 

@@ -1,13 +1,13 @@
-# Public Beta Readiness
+# Release Checklist (alpha)
 
-Constraint Native public beta is a local-first launch candidate for the Agent Firewall, MCP Gateway, Proof Recorder, and Safety Kernel.
+The Constraint Native alpha is a local-first release for the Agent Firewall, MCP Gateway, Proof Recorder, and Safety Kernel.
 
 ## Release Gate
 
-Run the full public-beta gate from the repository root:
+Run the full release gate from the repository root:
 
 ```bash
-npm run public-beta:check
+npm run release:check
 ```
 
 The gate runs the strict runner build, web tests/build, runtime tests, runtime doctor, deterministic gauntlet, macOS tests, a strict runner sandbox probe, a proof export/verify smoke, and macOS app packaging.

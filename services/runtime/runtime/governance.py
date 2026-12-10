@@ -53,7 +53,7 @@ def sign_capability(grant: CapabilityGrant) -> CapabilityGrant:
 
 def sign_policy_decision(decision: PolicyDecision) -> PolicyDecision:
     # Decisions are labelled by the engine that actually made them. No default bundle id is stamped:
-    # that used to attribute capability-grant decisions to a policy bundle nobody evaluated (claim C-G2).
+    # that used to attribute capability-grant decisions to a policy bundle nobody evaluated.
     if decision.inputHash is None:
         decision = decision.model_copy(
             update={
@@ -255,7 +255,7 @@ def evaluate_path_policy(
         )
 
     if target_path and grant.pathPolicies:
-        # Normalise before comparing (Phase 1 Task 5): "src/../secrets" is "secrets", "a/../../x" escapes.
+        # Normalise before comparing: "src/../secrets" is "secrets", "a/../../x" escapes.
         allowed_path = any(scope_contains(target_path, policy) for policy in grant.pathPolicies)
         if not allowed_path:
             return sign_policy_decision(

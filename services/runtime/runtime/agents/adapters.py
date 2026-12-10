@@ -8,7 +8,7 @@ An adapter answers four questions for the gateway:
 - **containment**: what can its agent actually do on its own (``containment.adapter_containment``)?
 
 Adding an agent means adding an adapter here rather than another ``if adapter == ...`` branch in the gateway.
-Behaviour matches the branches this replaced (Phase 3 Task 2); flags were verified against each tool's --help
+Behaviour matches the branches this replaced; flags were verified against each tool's --help
 when they were introduced.
 """
 
@@ -54,7 +54,7 @@ class AgentAdapter:
         return {"HOME": str(managed_home)}
 
     def agent_credentials(self) -> dict[str, str]:
-        """The agent's own credential, if it needs one. No other host secret is ever passed (threat T-K)."""
+        """The agent's own credential, if it needs one. No other host secret is ever passed."""
         return {}
 
     def containment(self, interactive: bool = True) -> ContainmentCapabilities:

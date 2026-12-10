@@ -61,7 +61,7 @@ def evaluate_policy_request(store: RunStore, request: PolicyEvaluationRequest) -
     """Evaluate a request against a policy bundle. **Deny wins**: rule order never turns a deny into an allow.
 
     Paths are normalised before scope checks; a relative path that escapes the workspace root is denied
-    outright (Phase 1 Task 5, audit E3).
+    outright.
     """
     bundle = active_policy_bundle(store, request.bundleId)
     input_hash = sha256_json(request.model_dump(mode="json", by_alias=True))
@@ -96,7 +96,7 @@ def evaluate_policy_request(store: RunStore, request: PolicyEvaluationRequest) -
 
 
 def explicit_bundle_deny(store: RunStore, request: PolicyEvaluationRequest) -> PolicyDecision | None:
-    """The active bundle's explicit deny rules, applied to live gateway calls (Phase 2.5, one policy engine).
+    """The active bundle's explicit deny rules, applied to live gateway calls.
 
     Returns a signed deny labelled with the bundle and rule if any deny rule matches, else None. The bundle's
     default decision is deliberately not applied: live default-deny comes from the MCP tool policy, and bundle
@@ -149,7 +149,7 @@ def _any_match(value: str, patterns: list[str]) -> bool:
 
 def _host_match(host: str, patterns: list[str]) -> bool:
     """Hostnames are case-insensitive and may end with a dot (fully qualified); compare them that way, so a deny
-    rule for "evil.example" also stops "EVIL.EXAMPLE" and "evil.example." (Phase 3 Task 4)."""
+    rule for "evil.example" also stops "EVIL.EXAMPLE" and "evil.example."."""
 
     def canonical(value: str) -> str:
         return value.strip().lower().rstrip(".")

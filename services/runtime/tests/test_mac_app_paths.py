@@ -1,5 +1,5 @@
 """The Mac app finds the Python runtime by checking for files at fixed paths. Swift isn't compiled in Linux CI, so
-this pins those paths here: when a runtime file moves (as api.py did in Phase 3 Task 2), this fails instead of the
+this pins those paths here: when a runtime file moves (as api.py did when it became a package), this fails instead of the
 app quietly failing to start its runtime."""
 
 from __future__ import annotations

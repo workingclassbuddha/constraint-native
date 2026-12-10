@@ -35,7 +35,7 @@ def build_setup_status(store: RunStore, workspace_root: str | Path = ".") -> Set
     sandbox_read_containment = "compatibility" if sandbox_available and os.getenv("CNA_DISABLE_PLUGIN_SANDBOX") != "1" else "policy-only"
     sandbox_compatibility_grants = ["file-read-data"] if sandbox_read_containment == "compatibility" else []
     live_hermes_enabled = os.getenv("CNA_ENABLE_LIVE_HERMES") == "1"
-    # Every request needs a token since Phase 1 item 7: per-launch from the native app, else a private token file.
+    # Every request needs a token: per-launch from the native app, else a private token file.
     local_api_protected = True
     token_source = "per-launch token from the native app" if os.getenv("CNA_LOCAL_API_TOKEN") else "dev token file in the private state dir"
     gateway = AgentGateway(store=store, workspace_root=root)

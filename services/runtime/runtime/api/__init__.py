@@ -1,4 +1,4 @@
-"""Local HTTP API for the runtime (FastAPI). Split into routers by URL prefix (Phase 3 Task 2) with identical URLs.
+"""Local HTTP API for the runtime (FastAPI). Split into routers by URL prefix with identical URLs.
 
 Shared services (STORE, AGENTS, ...) live here; routers read them as ``api.STORE`` at call time, so swapping one
 (as tests do) reaches every route.
@@ -88,12 +88,12 @@ def _token_from_file() -> str:
 def local_api_token() -> str:
     """The token every request must carry. The native app passes a per-launch token in
     CNA_LOCAL_API_TOKEN; otherwise (e.g. `npm run runtime:dev`) a private token file is used.
-    There is no unauthenticated mode (Phase 1 item 7, threat T-A1)."""
+    There is no unauthenticated mode."""
     return os.getenv("CNA_LOCAL_API_TOKEN") or _token_from_file()
 
 
 def _host_allowed(host_header: str) -> bool:
-    """Accept only loopback Host headers, defeating DNS rebinding (threat T-A2).
+    """Accept only loopback Host headers, defeating DNS rebinding.
 
     If CNA_API_PORT is set, the port must match too.
     """

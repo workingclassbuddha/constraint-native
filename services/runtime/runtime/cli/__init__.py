@@ -1,4 +1,4 @@
-"""Command-line interface (`cna`, `python -m runtime.cli`). Split by command group (Phase 3 Task 2); `main` builds the parser and dispatches."""
+"""Command-line interface (`cna`, `python -m runtime.cli`). Split by command group; `main` builds the parser and dispatches."""
 
 from __future__ import annotations
 

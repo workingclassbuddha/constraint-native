@@ -479,7 +479,7 @@ export interface AgentPreflight {
   containment?: ContainmentCapabilities | null;
 }
 
-/** What an adapter actually contains (Phase 2.1). `basis` lists the evidence behind each value. */
+/** What an adapter actually contains. `basis` lists the evidence behind each value. */
 export interface ContainmentCapabilities {
   nativeTools: "disabled" | "sandboxed-by-agent" | "ungoverned" | "unknown";
   nativeToolsGoverned: boolean | null;

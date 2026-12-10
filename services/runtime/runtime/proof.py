@@ -1,6 +1,6 @@
 """Proof verification.
 
-Trust model (Phase 1 Task 1, threats T-K3/T-K5):
+Trust model:
 
 * A path is valid only if every Ed25519 event verifies against a **trusted** public key.
 * Trusted keys come from the verifier, never from the bundle: explicit ``trusted_keys``, keys whose
@@ -90,7 +90,7 @@ def verify_execution_path(
             unsignedFields=list(UNSIGNED_PATH_FIELDS),
         )
 
-    # Top-level fields that can be derived from the signed events must match them (Phase 3 Task 4): otherwise
+    # Top-level fields that can be derived from the signed events must match them: otherwise
     # a valid chain could be relabelled as a different run.
     if path.pathId != f"path_{path.runId}":
         return fail(0, f"pathId {path.pathId!r} does not match runId {path.runId!r}")

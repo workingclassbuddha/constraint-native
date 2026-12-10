@@ -46,9 +46,9 @@ class AgentGateway(SessionSetupMixin, InteractiveSessionsMixin, HeadlessRunsMixi
     def __init__(self, store: RunStore | None = None, workspace_root: str | Path = ".") -> None:
         self.store = store or RunStore()
         self.workspace_root = Path(workspace_root).resolve()
-        # One broker per live session; the runtime is the only signer (Phase 1 Task 2b).
+        # One broker per live session; the runtime is the only signer.
         self._brokers: dict[str, SessionBroker] = {}
-        # Opt-in per-session egress proxies (Phase 2.3), started only when CNA_EGRESS_ALLOW lists hosts.
+        # Opt-in per-session egress proxies, started only when CNA_EGRESS_ALLOW lists hosts.
         self._egress: dict[str, EgressProxy] = {}
         self.sandbox = PluginSandboxRunner(self.workspace_root)
         self.mcp = MCPGateway(self.store)

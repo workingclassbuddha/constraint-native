@@ -1,4 +1,4 @@
-"""Edge cases in security-critical code that the main tests didn't reach (Phase 3 Task 5, coverage).
+"""Edge cases in security-critical code that the main tests didn't reach.
 
 Each test pins a behaviour that matters for safety (rejecting a malformed Host, failing closed, refusing a bad
 token), not just a line count.

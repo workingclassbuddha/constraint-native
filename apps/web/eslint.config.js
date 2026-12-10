@@ -1,4 +1,4 @@
-// ESLint for the web app (Phase 3 Task 3): TypeScript-aware recommended rules plus React hooks rules.
+// ESLint for the web app: TypeScript-aware recommended rules plus React hooks rules.
 import js from "@eslint/js";
 import reactHooks from "eslint-plugin-react-hooks";
 import globals from "globals";

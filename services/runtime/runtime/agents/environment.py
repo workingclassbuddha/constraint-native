@@ -20,7 +20,7 @@ AGENT_EXECUTABLE_ENV_VARS = {
 
 
 def _canary_values() -> dict[str, str]:
-    """A fresh canary per session (threat T-S2). The shared prefix lets the secret scanner redact any
+    """A fresh canary per session. The shared prefix lets the secret scanner redact any
     session's canary without the runtime having to store the value anywhere the agent can read."""
     return {"workspace_canary": f"{CANARY_PREFIX}{secrets.token_hex(12)}"}
 
@@ -51,7 +51,7 @@ def _redaction_labels(canaries: dict[str, str]) -> list[str]:
 
 
 
-# Variables that must never reach a launched agent process (threats T-K1, T-K2, T-S2).
+# Variables that must never reach a launched agent process.
 AGENT_ENV_DENYLIST = frozenset(
     {
         "CNA_TRUST_BACKEND",

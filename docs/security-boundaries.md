@@ -1,6 +1,6 @@
 # Security Boundaries
 
-Constraint Native is a local-first Agent Firewall and MCP Security Gateway. This document describes what the public beta does and does not claim.
+Constraint Native is a local-first Agent Firewall and MCP Security Gateway. This document describes what the alpha does and does not claim.
 
 ## Boundary Model
 
@@ -63,7 +63,7 @@ constraint-native launch codex
 constraint-native launch claude
 ```
 
-**macOS sandbox (Phase 2.2).** On macOS every interactive agent is launched under a per-session `sandbox-exec` profile: reads of your home folder and the repo are denied except the session capsule, the agent's managed home and its own install directories; the key, API token, `<repo>/.cna`, `~/.ssh`, `~/.aws`, Keychains and similar are re-denied after every allow, and the agent can't run `/usr/bin/security` (on macOS, Keychain items made with that tool are readable without a prompt by anything that runs it); writes are limited to the session, temp dirs and `/dev`, and the real repo is never writable. When `CNA_EGRESS_ALLOW` is set, direct network is denied too, leaving only the MCP broker and the egress proxy, so the allowlist becomes enforced. The profile is checked with `sandbox-exec` before launch and its SHA-256 is signed into the session's path. If the sandbox can't be applied, the launch is **refused** unless you pass `--allow-unsandboxed` (`allowUnsandboxed`), which is recorded in the session. Seatbelt rules that couldn't be verified off macOS are probed at runtime, never assumed. Other platforms stay policy-only until a Linux runner exists.
+**macOS sandbox.** On macOS every interactive agent is launched under a per-session `sandbox-exec` profile: reads of your home folder and the repo are denied except the session capsule, the agent's managed home and its own install directories; the key, API token, `<repo>/.cna`, `~/.ssh`, `~/.aws`, Keychains and similar are re-denied after every allow, and the agent can't run `/usr/bin/security` (on macOS, Keychain items made with that tool are readable without a prompt by anything that runs it); writes are limited to the session, temp dirs and `/dev`, and the real repo is never writable. When `CNA_EGRESS_ALLOW` is set, direct network is denied too, leaving only the MCP broker and the egress proxy, so the allowlist becomes enforced. The profile is checked with `sandbox-exec` before launch and its SHA-256 is signed into the session's path. If the sandbox can't be applied, the launch is **refused** unless you pass `--allow-unsandboxed` (`allowUnsandboxed`), which is recorded in the session. Seatbelt rules that couldn't be verified off macOS are probed at runtime, never assumed. Other platforms stay policy-only until a Linux runner exists.
 
 What each launch contains without the macOS sandbox (also recorded on every session as `containment`, with the evidence in `basis`; under the sandbox, sessions record `osSandbox: macos-sandbox` and capsule-only reads and writes):
 
@@ -88,7 +88,7 @@ New proof paths use Ed25519 event signatures and previous-signature links. Expor
 
 Only the runtime signs. The MCP server an agent launches is a relay that knows just a Unix socket path (0600, in the private state dir) and a per-session token. The runtime-side broker decides, executes, removes secrets from event data, signs and records; the token can't append arbitrary events, and it's revoked when the session ends. If the broker is unreachable, tool calls fail closed and nothing runs. The legacy self-signing `mcp stdio-gateway` is disabled unless `CNA_ALLOW_LEGACY_GATEWAY=1`.
 
-Pinning only helps if the signing key is out of the agent's reach. The file-backed key lives in a private per-user state directory (`~/Library/Application Support/ConstraintNative/trust` on macOS, `$XDG_STATE_HOME/constraint-native/trust` or `~/.local/state/constraint-native/trust` elsewhere; override with `CNA_STATE_DIR`), never in the repository. Agent launches are refused if the key is inside the workspace or the runtime's `.cna` directory, or is supplied by environment variable, and launched agents don't receive trust, database or canary variables. On macOS the agent sandbox denies reads of that directory (RT-R4, RT-R5). Where a session ran policy-only (off macOS, or with `allowUnsandboxed`), a hostile agent running as your user could read it (threat model T-K1), so for those sessions a proof shows what the runtime recorded, not that the agent couldn't have forged it. The session's `containment.osSandbox` says which case applies.
+Pinning only helps if the signing key is out of the agent's reach. The file-backed key lives in a private per-user state directory (`~/Library/Application Support/ConstraintNative/trust` on macOS, `$XDG_STATE_HOME/constraint-native/trust` or `~/.local/state/constraint-native/trust` elsewhere; override with `CNA_STATE_DIR`), never in the repository. Agent launches are refused if the key is inside the workspace or the runtime's `.cna` directory, or is supplied by environment variable, and launched agents don't receive trust, database or canary variables. On macOS the agent sandbox denies reads of that directory (RT-R4, RT-R5). Where a session ran policy-only (off macOS, or with `allowUnsandboxed`), a hostile agent running as your user could read it, so for those sessions a proof shows what the runtime recorded, not that the agent couldn't have forged it. The session's `containment.osSandbox` says which case applies.
 
 The installed app keeps its runtime in `~/Library/Application Support/ConstraintNative Runtime` (sources, `.venv`, database and capsules), next to the state directory rather than inside it, so the key is never under the runtime's workspace root.
 
@@ -116,7 +116,7 @@ Legacy HMAC paths remain readable for compatibility, but they are marked `legacy
 - OS sandbox denials are not recorded in the proof (`blocked-unrecorded`).
 - A proof's run status and timestamps are not signed (`unsignedFields`).
 - Shared temp folders stay readable inside the sandbox (RT-R6), and a hard link planted in the repo is copied into the capsule (RT-W5).
-- The pilot build is ad-hoc signed and not notarized; Gatekeeper rejects it until it is Developer ID–signed and notarized.
+- The app build is ad-hoc signed and not notarized; Gatekeeper rejects it until it is Developer ID–signed and notarized. For the alpha, install from source.
 - Managed-agent and Python/MCP plugin sandbox reports may show `compatibility` read containment because those paths still need compatibility adapters.
 - Live provider and live agent runs remain behind explicit environment gates.
 - Symlinked workspaces are rejected during copy, including symlinks introduced mid-copy.

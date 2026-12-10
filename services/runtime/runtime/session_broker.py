@@ -1,9 +1,9 @@
-"""Per-session MCP broker: the runtime is the only signer (Phase 1 Task 2b).
+"""Per-session MCP broker: the runtime is the only signer.
 
 The MCP server an agent launches is a relay (``runtime.cli mcp stdio-relay``) that knows only a Unix socket path
 and a session token. This broker, running inside the runtime process that launched the session, answers its
 requests: policy, tool execution, secret/injection scanning, redaction, signing and recording all happen here.
-The relay holds no database path, trust key or canary values. See docs/design/task-2b-runtime-signer.md.
+The relay holds no database path, trust key or canary values.
 
 Wire format (one JSON object per line, both directions):
   relay → broker  {"token": "<session token>", "message": <MCP JSON-RPC request>}

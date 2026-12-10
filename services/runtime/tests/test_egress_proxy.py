@@ -1,8 +1,7 @@
-"""Phase 2.3: network egress broker — a per-session CONNECT proxy that allows only listed hosts and records
+"""Network egress broker — a per-session CONNECT proxy that allows only listed hosts and records
 every attempt as a signed path event.
 
-Threat T-C3 (exfiltration); claim surface for the Phase 4 containment badge ("Network: proxy allowlist").
-Without the Phase 2.2 sandbox the proxy is advisory (a process can ignore HTTPS_PROXY); tests here cover the
+Without the macOS sandbox the proxy is advisory (a process can ignore HTTPS_PROXY); tests here cover the
 broker itself.
 """
 

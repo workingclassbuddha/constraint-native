@@ -3,7 +3,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 mkdir -p "$ROOT/.cna"
-WORK_DIR="$(mktemp -d "$ROOT/.cna/public-beta-smoke.XXXXXX")"
+WORK_DIR="$(mktemp -d "$ROOT/.cna/release-smoke.XXXXXX")"
 DEMO_JSON="$WORK_DIR/demo.json"
 REPORT_JSON="$WORK_DIR/report.json"
 VERIFY_JSON="$WORK_DIR/verify.json"
@@ -15,7 +15,7 @@ mkdir -p "$WORK_DIR"
 
 export CNA_SQLITE_PATH="$WORK_DIR/runtime.sqlite3"
 export CNA_TRUST_BACKEND="file"
-# The signing key must live outside the repo tree (Phase 1 Task 2a): agent launches refuse otherwise.
+# The signing key must live outside the repo tree: agent launches refuse otherwise.
 TRUST_DIR="$(mktemp -d)"
 trap 'rm -rf "$TRUST_DIR"' EXIT
 export CNA_TRUST_PATH="$TRUST_DIR/trust.key"

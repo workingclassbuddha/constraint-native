@@ -1,4 +1,4 @@
-"""Characterization tests for the agent adapter interface (Phase 3 Task 2).
+"""Characterization tests for the agent adapter interface.
 
 The expected values are exactly what the `if adapter == ...` branches produced before the refactor, so the
 interface can't drift from the verified flags (Claude Code 2.1.332, Hermes v0.22.5, Codex --sandbox modes).

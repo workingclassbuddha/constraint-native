@@ -1,9 +1,9 @@
-"""Phase 1 Task 6: smaller hardening.
+"""Smaller hardening.
 
-- per-session random canaries, recognised by prefix everywhere (T-S2; C-S1)
-- more secret patterns (T-S2; C-S1)
-- interactive stdout redacted before it is signed into the proof (T-S1; C-S2, C-S3)
-- collective scar stored next to the runtime DB, not in ~/.cna (T-S3; C-L1)
+- per-session random canaries, recognised by prefix everywhere
+- more secret patterns
+- interactive stdout redacted before it is signed into the proof
+- collective scar stored next to the runtime DB, not in ~/.cna
 - CLI subprocess tests import the working tree, not whatever is installed (test hygiene)
 """
 

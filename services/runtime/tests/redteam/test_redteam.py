@@ -1,4 +1,4 @@
-"""Phase 3 Task 1: the red-team suite as tests.
+"""The red-team suite as tests.
 
 Each scenario must match its expected verdict on this host (see runtime/redteam/harness.py). The other tests
 pin the harness itself: a crash is a failure, the lab leaves nothing behind, and the CLI exits non-zero on any

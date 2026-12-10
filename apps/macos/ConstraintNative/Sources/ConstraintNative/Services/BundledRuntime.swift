@@ -9,7 +9,7 @@ import Foundation
 /// the bundle) creates the Python environment at `<home>/.venv`, which `RuntimeProcess` already prefers.
 ///
 /// The home sits beside the state/trust directory (`~/Library/Application Support/ConstraintNative`),
-/// never inside it, so the signing key is not under the workspace root that agents' capsules live in (T-K1).
+/// never inside it, so the signing key is not under the workspace root that agents' capsules live in.
 enum BundledRuntime {
   static let installScriptName = "install-runtime.sh"
   private static let stagedNames = ["services", "plugins", "bin", "scripts"]

@@ -4,9 +4,10 @@
 > - **macOS (Apple silicon):** full support, including the agent sandbox.
 > - **Linux:** runs policy-only for now (no OS-level agent sandbox).
 > - **Windows:** not supported.
+> - **No signed app download yet:** install from source and use the CLI. See [known limitations](docs/known-limitations.md).
 >
-> Constraint Native is an independent project, not affiliated with or endorsed by Anthropic, OpenAI or Nous Research.
-> Claude Code, Codex and Hermes are named only to say which agents it works with.
+> Constraint Native is an independent project, not affiliated with or endorsed by Anthropic, OpenAI, Nous Research
+> or the OpenClaw project. Claude Code, Codex, Hermes and OpenClaw are named only to say which agents it works with.
 
 ![Constraint Native cover](docs/assets/constraint-native-cover.png)
 
@@ -14,7 +15,7 @@
 
 Constraint Native is a local Agent Firewall and MCP Security Gateway for Claude Code, Codex CLI, Hermes, configurable OpenClaw adapters, and MCP tools.
 
-One command gives a risky local agent a governed boundary: isolated workspace, brokered MCP/tool/file/network decisions, blocked unsafe behavior, quarantined injection output, and a signed, publicly verifiable record of what the agent did.
+One command gives a local agent a governed boundary: a copy of the repo to work in, MCP and tool calls checked against local policy, risky calls blocked, injection-shaped output quarantined, and a signed record of what the agent did that anyone can verify offline. On macOS an OS sandbox also keeps the agent out of your home folder and the real repo.
 
 ```bash
 constraint-native launch hermes
@@ -22,7 +23,12 @@ constraint-native launch codex
 constraint-native launch claude
 ```
 
-[Short demo video](docs/assets/constraint-native-demo.mp4)
+**Videos**
+
+- [What it does, in 60 seconds](docs/assets/videos/constraint-native-explainer.mp4)
+- [Red-team scorecard: 34 attacks on macOS](docs/assets/videos/redteam-scorecard.mp4)
+- [Tamper with a proof, watch verification fail](docs/assets/videos/proof-tamper.mp4)
+- [A tour of the macOS app](docs/assets/videos/app-tour.mp4)
 
 The first launch target is macOS with a native SwiftUI app, a FastAPI runtime sidecar, and the `constraint-native` CLI.
 
@@ -66,14 +72,17 @@ Constraint Native turns those questions into local runtime primitives: **capabil
 - License: [Apache-2.0](LICENSE)
 - Security policy: [SECURITY.md](SECURITY.md)
 - Security boundaries: [docs/security-boundaries.md](docs/security-boundaries.md)
+- Known limitations: [docs/known-limitations.md](docs/known-limitations.md)
 
-## Core Guarantees
+## What It Enforces Today
 
 - **Contain the workspace:** agents run in a capsule (a copy of the repo) in the private state directory, `<state dir>/sessions/<repo hash>/{sessionId}`, instead of in the original repo. Their working directory is never inside the repository.
 - **Govern tools and MCP:** file, tool, MCP, network, memory, approval, and budget decisions pass through local policy.
 - **Block and redact risky output:** canary secrets, auth-shaped material, and prompt-injection output are blocked or quarantined before they flow into memory, proof reports, or downstream context.
 - **Keep evidence:** launches, grants, policy decisions, tool calls, blocks, redactions, and shutdowns are recorded as signed path events.
 - **Stay local-first:** runtime state stays under `.cna` and SQLite; no hosted backend, account system, or remote policy service is required.
+
+What it does **not** enforce yet: network is open unless you set `CNA_EGRESS_ALLOW`; Linux runs policy-only, with no OS sandbox around the agent; agents' built-in tools that bypass the gateway aren't recorded. The full list is in [docs/known-limitations.md](docs/known-limitations.md).
 
 ## What It Does
 
@@ -105,6 +114,8 @@ script/build_and_run.sh       Codex desktop run-button entrypoint
 ```
 
 ## Quickstart
+
+Requirements: macOS on Apple silicon (Linux works policy-only), Python 3.11+, Node 22+, and the Xcode command line tools for the native app. There is no signed app download yet, so install from source:
 
 ```bash
 npm install
@@ -496,10 +507,10 @@ Run the full deterministic launch check:
 npm run launch:check
 ```
 
-Run the public-beta release gate:
+Run the full release gate (macOS):
 
 ```bash
-npm run public-beta:check
+npm run release:check
 ```
 
 Useful focused checks:
@@ -522,7 +533,7 @@ Current local verification covers:
 - proof export and offline verification smoke
 - macOS app launch verification
 
-See [docs/public-beta-readiness.md](docs/public-beta-readiness.md) for the beta checklist and [docs/security-boundaries.md](docs/security-boundaries.md) for security-claim boundaries.
+See [docs/release-checklist.md](docs/release-checklist.md) for the release checklist, [docs/known-limitations.md](docs/known-limitations.md) for what isn't covered yet, and [docs/security-boundaries.md](docs/security-boundaries.md) for security-claim boundaries.
 
 ## Packaging
 
@@ -546,7 +557,7 @@ Run the packaging acceptance lane:
 npm run package:acceptance
 ```
 
-Set `CNA_DEVELOPER_ID_APPLICATION` for Developer ID signing and `CNA_NOTARY_PROFILE` for `notarytool` submission. Without those secrets, packaging uses ad-hoc signing and notarization runs in dry-run ZIP mode.
+The alpha ships no app download: without Developer ID signing and notarization, Gatekeeper blocks the app on other Macs. Set `CNA_DEVELOPER_ID_APPLICATION` for Developer ID signing and `CNA_NOTARY_PROFILE` for `notarytool` submission. Without those secrets, packaging uses ad-hoc signing and notarization runs in dry-run ZIP mode.
 
 ## Live Providers
 

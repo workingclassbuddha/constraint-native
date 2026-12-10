@@ -481,7 +481,7 @@ class AgentRegisterRequest(APIModel):
 
 
 class ContainmentCapabilities(APIModel):
-    """What a session's adapter actually contains (Phase 2.1). Never states more than was verified; see ``basis``."""
+    """What a session's adapter actually contains. Never states more than was verified; see ``basis``."""
 
     nativeTools: Literal["disabled", "sandboxed-by-agent", "ungoverned", "unknown"] = "unknown"
     nativeToolsGoverned: bool | None = None
@@ -654,7 +654,7 @@ class MCPToolPolicy(APIModel):
     remainingCalls: int = Field(default=8, ge=0, le=10000)
     approvalRequired: bool = True
     riskTags: list[str] = Field(default_factory=list)
-    # Phase 2.5: digest of the upstream tool's name, description and input schema at approval time.
+    # Digest of the upstream tool's name, description and input schema at approval time.
     # A different live descriptor (or no pin, from an older version) is treated as unapproved.
     approvedDigest: str | None = None
 
@@ -722,7 +722,7 @@ class InteractiveAgentStartRequest(APIModel):
     rows: int = Field(default=32, ge=10, le=120)
     cols: int = Field(default=100, ge=40, le=240)
     launchedFrom: Literal["app", "terminal", "api"] = "api"
-    # Phase 2.2: on macOS, launches are refused if the OS sandbox can't be applied, unless this is set.
+    # On macOS, launches are refused if the OS sandbox can't be applied, unless this is set.
     allowUnsandboxed: bool = False
 
 

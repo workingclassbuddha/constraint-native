@@ -1,0 +1,61 @@
+# Known limitations (0.1.0 alpha)
+
+Constraint Native is alpha software. This page says plainly what it does **not** do yet, so you can decide where it
+fits. The detailed boundary model is in [security-boundaries.md](security-boundaries.md). The red-team scorecard
+(`npm run runtime:redteam`) checks every item marked RT-… on each run.
+
+## Platforms
+
+| Platform | Status |
+|---|---|
+| macOS, Apple silicon | Supported. Interactive agents run inside a per-session OS sandbox (`sandbox-exec`). |
+| Linux | Policy only. The gateway, policy, redaction and signed proof work, but there is no OS sandbox around the agent process yet, so an agent's own tools can reach anything your user can. |
+| Windows | Not supported. |
+
+There is no signed app download yet. The macOS app is only ad-hoc signed and not notarized, so Gatekeeper blocks
+it on other Macs. Install from source and use the CLI (see the README quickstart).
+
+## Network
+
+- **Network is open by default.** Unless you set `CNA_EGRESS_ALLOW`, an agent process can connect to any host
+  (RT-N4). With an allowlist on macOS, direct connections are denied and only listed hosts are reachable through a
+  per-session proxy. On Linux the proxy is advisory: a process can ignore it.
+- The agent's own traffic to its model provider is never inspected or recorded.
+
+## Containment gaps measured by the red-team suite
+
+- **Shared temp folders stay readable** inside the macOS sandbox, so tools keep working (RT-R6). Don't leave secrets
+  in `/tmp`.
+- **A hard link planted in the repo** is copied into the agent's workspace copy with the contents of whatever it
+  points at (RT-W5). A `git clone` can't create one; something local has to.
+
+## What the signed record does not contain
+
+The proof is complete for what passes through the runtime, and silent about what the OS stops on its own:
+
+- **OS sandbox denials** (a blocked file read, write or connection) are blocked but not recorded. 18 of the 34
+  red-team attacks are "blocked, not recorded" for this or a similar reason.
+- **Agents' built-in tools** that aren't routed through the gateway. Claude Code launches with them disabled; Codex
+  and Hermes don't (Codex's own sandbox is read-only for writes but doesn't confine reads; what Hermes's built-in tools
+  can do with empty toolsets isn't documented, so it's recorded as unknown).
+- Things prevented before launch (withheld environment variables, hidden MCP tools) and rejected local API requests.
+- A session's final status and timestamps are not signed; `verify proof` lists them as `unsignedFields`.
+
+## Policy and approvals
+
+- **The local API token is the security boundary, not the approval queue.** Anything holding the token can create
+  and approve a request in the same call (`confirm: true`). Approvals that only a person can grant are planned.
+- Prompt-injection and secret detection are pattern-based. They catch the common cases and can be bypassed.
+- Policy bundles' explicit deny rules apply to live gateway calls; a bundle's default decision does not, and plugin
+  calls don't consult bundles yet.
+- MCP support is local stdio only. HTTP MCP and OAuth are out of scope for now.
+
+## Scope
+
+- Full containment applies only to agents launched by Constraint Native. Apps that are already running can only be
+  observed.
+- OpenClaw starts as a gateway-mediated adapter; containing it fully needs an explicit launch command.
+- On policy-only sessions (Linux, or `--allow-unsandboxed`), a hostile agent running as your user could read the
+  signing key. For those sessions the proof shows what the runtime recorded, not proof that nothing was tampered with.
+
+Found something that isn't listed here? See [SECURITY.md](../SECURITY.md) for how to report it privately.

@@ -1,7 +1,7 @@
-"""Phase 2.5: policy bundles' explicit deny rules apply to live gateway calls (one policy engine, deny wins).
+"""Policy bundles' explicit deny rules apply to live gateway calls (one policy engine, deny wins).
 
 A bundle's *default* decision doesn't apply live: the MCP tool policy is the live default-deny for upstream tools,
-and native reads stay governed by the capability grant. Claim C-G2.
+and native reads stay governed by the capability grant.
 """
 
 from __future__ import annotations

@@ -459,7 +459,7 @@ class RunStore:
         return str(row["signature"]) if row else None
 
     def append_path_event(self, event: PathEvent) -> PathEvent:
-        # Redact before signing (Phase 1 Task 2b, threat T-S1): whatever code path produced the event, the signed
+        # Redact before signing: whatever code path produced the event, the signed
         # record, and therefore the exported canonical path.json, never carries a credential or canary.
         event = _redact_event_data(event)
         if event.sequence <= 0:

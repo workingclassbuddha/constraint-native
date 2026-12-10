@@ -1,10 +1,9 @@
-"""Phase 2.2: an OS sandbox around interactive agents on macOS (docs/design/macos-agent-sandbox.md).
+"""An OS sandbox around interactive agents on macOS.
 
 Real enforcement needs macOS. Here a stand-in `sandbox-exec` records how it was invoked and then runs the agent,
 so the profile content, wrapping, refusal rules and recorded containment are tested on any OS. The macOS run
 (verify_mac.sh) exercises the real thing.
 
-Threats T-C1, T-C2, T-C3, T-K1, T-K2, T-A4.
 """
 
 from __future__ import annotations

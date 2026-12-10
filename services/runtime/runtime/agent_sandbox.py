@@ -1,4 +1,4 @@
-"""macOS sandbox around interactive agent processes (Phase 2.2; docs/design/macos-agent-sandbox.md).
+"""macOS sandbox around interactive agent processes.
 
 Profile shape: ``(allow default)`` plus targeted denies. Reads of $HOME (and the repo, wherever it is) are denied,
 then only the session's capsule, managed home and the agent's own install directories are re-allowed; secrets are

@@ -377,7 +377,7 @@ class InteractiveSessionsMixin:
         self._stop_broker(live.session.sessionId)
         return_code = live.process.poll()
         status = AgentStatus.COMPLETED if return_code == 0 else AgentStatus.FAILED
-        # Redact before signing (threat T-S1): this tail goes into a signed path event and the exported path.json.
+        # Redact before signing: this tail goes into a signed path event and the exported path.json.
         output_text = _redact_text("".join(event.text for event in live.events_after(0))[-24000:], {})
         containment = live.session.containment
         sandboxed = bool(containment and containment.osSandbox == "macos-sandbox")

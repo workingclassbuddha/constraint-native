@@ -1,6 +1,6 @@
 """A proof's top-level metadata either matches its signed events or is named as unsigned.
 
-Found by the property test for single-byte tampering (Phase 3 Task 4): path.json's pathId, runId, status,
+Found by the property test for single-byte tampering: path.json's pathId, runId, status,
 startedAt and completedAt were covered by no signature, so editing them left the proof "valid". runId and
 pathId can be derived from the signed events and are now checked; status and the timestamps come from the run
 record, so the result says plainly that they aren't signed.

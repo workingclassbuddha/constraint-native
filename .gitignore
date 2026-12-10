@@ -15,6 +15,6 @@ __pycache__/
 .env.*
 !.env.example
 
-# coverage data (Phase 3 Task 5)
+# coverage data
 .coverage
 coverage.xml

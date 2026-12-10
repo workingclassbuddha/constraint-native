@@ -62,13 +62,13 @@ def _mcp(args: argparse.Namespace) -> None:
 
 
 def _mcp_stdio_gateway(args: argparse.Namespace) -> None:
-    # Phase 1 Task 2b: this process opens the DB and signs, so whoever launches it needs the trust key.
+    # This process opens the DB and signs, so whoever launches it needs the trust key.
     # Agents now get `mcp stdio-relay` instead; this path stays one release for compatibility, opt-in only.
     if os.getenv("CNA_ALLOW_LEGACY_GATEWAY") != "1":
         print("mcp stdio-gateway is deprecated and disabled: it signs events itself, so it needs the trust key. "
               "Use `mcp stdio-relay` with a session broker, or set CNA_ALLOW_LEGACY_GATEWAY=1 to run it anyway.", file=sys.stderr, flush=True)
         raise SystemExit(2)
-    print("warning: mcp stdio-gateway is deprecated (self-signing); it will be removed in Phase 2.", file=sys.stderr, flush=True)
+    print("warning: mcp stdio-gateway is deprecated (self-signing); it will be removed in a future release.", file=sys.stderr, flush=True)
     store = RunStore()
     gateway = MCPGateway(store)
     grant = store.load_capability_grant(args.grant_id) if args.grant_id else None

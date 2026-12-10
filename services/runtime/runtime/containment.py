@@ -1,4 +1,4 @@
-"""Per-adapter containment capabilities (Phase 2.1).
+"""Per-adapter containment capabilities.
 
 Each entry states what the adapter's launch configuration contains *today* and what that claim rests on.
 Change an entry only together with the evidence in ``basis`` (a --help check, official docs, or a test).

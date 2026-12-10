@@ -1,8 +1,4 @@
-"""Phase 1 Task 1: proof bundles verify only against pinned keys.
-
-Threats: T-K3 (forged bundle accepted), T-K5 (key swap mid-chain), T-K2 (truncation).
-Claims: C-P1, C-P3.
-"""
+"""Proof bundles verify only against pinned keys."""
 
 from __future__ import annotations
 
@@ -70,7 +66,7 @@ def _resign(events: list[dict], private: Ed25519PrivateKey, public: str) -> None
 
 
 def _forge(bundle: Path, out: Path) -> Path:
-    """Reproduces audit experiment E1: flip a blocked event to allowed and re-sign with a fresh key."""
+    """The forged-proof attack: flip a blocked event to allowed and re-sign with a fresh key."""
     shutil.copytree(bundle, out)
     payload = json.loads((out / "path.json").read_text(encoding="utf-8"))
     for event in payload["events"]:

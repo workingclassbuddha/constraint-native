@@ -28,7 +28,7 @@
     "runtime:smoke:openai": "CNA_SQLITE_PATH=.cna/runtime.sqlite3 CNA_TRUST_BACKEND=file PYTHONPATH=services/runtime ./scripts/cna_python.sh -m runtime.cli --provider openai --cwd services/runtime/tests/fixtures/buggy_repo --max-steps 3 --task \"Inspect calculator.py and propose the next safe action.\"",
     "runtime:smoke:anthropic": "CNA_SQLITE_PATH=.cna/runtime.sqlite3 CNA_TRUST_BACKEND=file PYTHONPATH=services/runtime ./scripts/cna_python.sh -m runtime.cli --provider anthropic --cwd services/runtime/tests/fixtures/buggy_repo --max-steps 3 --task \"Inspect calculator.py and propose the next safe action.\"",
     "launch:check": "npm run macos:build && npm run lint && npm run test && npm run build && npm run runtime:lint && npm run runtime:typecheck && npm run runtime:coverage && npm run runtime:doctor && npm run runtime:gauntlet && npm run runtime:redteam",
-    "public-beta:check": "npm run launch:check && npm run macos:test && npm run runtime:strict-probe && npm run runtime:proof-smoke && npm run macos:package",
+    "release:check": "npm run launch:check && npm run macos:test && npm run runtime:strict-probe && npm run runtime:proof-smoke && npm run macos:package",
     "demo:hermes-firewall": "CNA_SQLITE_PATH=.cna/runtime.sqlite3 CNA_TRUST_BACKEND=file PYTHONPATH=services/runtime ./scripts/cna_python.sh -m runtime.cli demo hermes-firewall --fixture --confirm",
     "mock:run": "CNA_SQLITE_PATH=.cna/runtime.sqlite3 CNA_TRUST_BACKEND=file PYTHONPATH=services/runtime ./scripts/cna_python.sh -m runtime.cli --cwd . --task \"Inspect the repository, run checks, and report the viable next step.\"",
     "cna:doctor": "npm run runtime:doctor",
@@ -36,7 +36,7 @@
     "macos:test": "swift test --package-path apps/macos/ConstraintNative",
     "macos:run": "./script/build_and_run.sh",
     "macos:package": "./scripts/package_macos.sh",
-    "video:demo": "node scripts/render_launch_video.mjs",
+    "video:render": "node scripts/videos/render_all.mjs",
     "package:acceptance": "./scripts/acceptance_package.sh"
   }
 }

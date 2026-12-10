@@ -1,8 +1,8 @@
-"""Phase 2.5: MCP gateway hardening.
+"""MCP gateway hardening.
 
-- upstream tool manifests are pinned at approval; a later change ("rug pull") is denied until re-approved (T-M1, C-M4)
-- tool descriptions are scanned for prompt injection: never approvable, never listed (T-M2)
-- oversized upstream output is rejected before scanning (T-M4)
+- upstream tool manifests are pinned at approval; a later change ("rug pull") is denied until re-approved
+- tool descriptions are scanned for prompt injection: never approvable, never listed
+- oversized upstream output is rejected before scanning
 """
 
 from __future__ import annotations

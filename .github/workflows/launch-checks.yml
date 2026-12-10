@@ -10,7 +10,7 @@ on:
 permissions:
   contents: read
 
-# Third-party actions are pinned to full commit SHAs (Phase 3 Task 6), resolved from the upstream tags with
+# Third-party actions are pinned to full commit SHAs, resolved from the upstream tags with
 # `git ls-remote` on 2026-11-27, keeping the major versions this workflow already used:
 #   actions/checkout     v4.4.0  11d5960a326750d5838078e36cf38b85af677262
 #   actions/setup-node   v4.4.0  49933ea5288caeca8642d1e84afbd3f7d6820020

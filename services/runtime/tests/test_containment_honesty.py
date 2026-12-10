@@ -1,6 +1,6 @@
-"""Phase 1 Task 4: containment reports must not overstate what was enforced.
+"""Containment reports must not overstate what was enforced.
 
-Threat T-C5; claim C-W5. ``enforced`` means an OS sandbox was applied (same rule as sandbox.py).
+``enforced`` means an OS sandbox was applied (same rule as sandbox.py).
 """
 
 from __future__ import annotations

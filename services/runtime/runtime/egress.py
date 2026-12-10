@@ -1,10 +1,10 @@
-"""Network egress broker (Phase 2.3).
+"""Network egress broker.
 
 A per-session HTTP CONNECT proxy on 127.0.0.1 that tunnels only to allowlisted hostnames and records every
 attempt (and each tunnel's byte counts) as a signed path event. Clients reach it via HTTPS_PROXY/HTTP_PROXY with
 a per-session credential.
 
-On its own this is advisory: a process can ignore proxy settings. It becomes a boundary once the Phase 2.2
+On its own this is advisory: a process can ignore proxy settings. It becomes a boundary once the macOS
 macOS sandbox denies direct outbound connections except to this proxy. Until then sessions must not describe
 their network as "proxy allowlist" enforced.
 """

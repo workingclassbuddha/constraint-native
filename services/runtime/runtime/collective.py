@@ -26,7 +26,7 @@ from pathlib import Path
 
 
 def collective_path() -> Path:
-    """Next to the runtime DB, so collective state stays with the repo's other runtime state (claim C-L1)."""
+    """Next to the runtime DB, so collective state stays with the repo's other runtime state."""
     configured = os.getenv("CNA_COLLECTIVE_PATH")
     if configured:
         return Path(configured).expanduser()

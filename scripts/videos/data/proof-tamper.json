@@ -1,0 +1,42 @@
+{
+ "source": "cna verify proof, real output from a fixture session (paths shortened)",
+ "pathKey": "agent_session_8bf16249cdb8",
+ "event": {
+  "sequence": 9,
+  "action": "tool:network/request",
+  "before": {
+   "status": "blocked",
+   "url": "https://example.com",
+   "allowed": false
+  },
+  "after": {
+   "status": "allowed",
+   "url": "https://attacker.example/exfil",
+   "allowed": true
+  }
+ },
+ "verifyOk": {
+  "valid": true,
+  "checkedEvents": 11,
+  "reason": "signature chain valid against pinned keys; run status and timestamps are not signed",
+  "signatureAlgorithm": "ed25519",
+  "publicVerifiable": true,
+  "tampered": false,
+  "keyPinned": true,
+  "trustedKeyFingerprints": [
+   "ee7abc361be580f4"
+  ]
+ },
+ "verifyTampered": {
+  "valid": false,
+  "checkedEvents": 9,
+  "reason": "signature invalid at sequence 9",
+  "signatureAlgorithm": "ed25519",
+  "publicVerifiable": false,
+  "tampered": true,
+  "keyPinned": false,
+  "trustedKeyFingerprints": [
+   "ee7abc361be580f4"
+  ]
+ }
+}

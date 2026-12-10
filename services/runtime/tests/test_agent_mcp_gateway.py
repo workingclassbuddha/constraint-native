@@ -239,7 +239,7 @@ def test_fixture_agent_path_events_come_from_stdio_gateway(tmp_path: Path, monke
 
 
 def test_relative_trust_path_is_normalized_for_gateway_subprocesses(tmp_path: Path, monkeypatch):
-    # Phase 1 Task 2a: the key may no longer live under <root>/.cna (agent-reachable), so the relative
+    # The key may no longer live under <root>/.cna (agent-reachable), so the relative
     # path now points at an operator directory outside the workspace root's state dir.
     operator_dir = tmp_path / "operator"
     operator_dir.mkdir()
@@ -330,7 +330,7 @@ USER_HOME_PATH = re.compile(r"/(?:Users|home)/(?!example/)[A-Za-z0-9_][A-Za-z0-9
 
 
 def test_runtime_source_has_no_user_specific_agent_fallback_paths():
-    # The whole runtime package (agents is a subpackage since Phase 3 Task 2, so not its own folder).
+    # The whole runtime package (agents is a subpackage, so not its own folder).
     runtime_root = Path(runtime.__file__).resolve().parent
     offenders = []
     for path in runtime_root.rglob("*.py"):
@@ -548,7 +548,7 @@ def test_agent_and_mcp_api_endpoints(tmp_path: Path, monkeypatch):
     api.AGENTS = AgentGateway(store=store, workspace_root=tmp_path)
     api.DEMOS = HermesFirewallDemoRunner(store=store, workspace_root=tmp_path)
 
-    client = local_api_client(api.app)  # Phase 1 item 7: loopback Host + local token
+    client = local_api_client(api.app)  # Loopback Host + local token
     agents = client.get("/agents")
     assert agents.status_code == 200
     assert any(item["agentId"] == "codex-cli" for item in agents.json())
@@ -791,7 +791,7 @@ def test_mcp_stdio_gateway_handles_initialize_list_and_call(tmp_path: Path, monk
         "CNA_TRUST_BACKEND": "file",
         "CNA_TRUST_PATH": str(tmp_path / "trust.key"),
         "PYTHONPATH": str(Path(__file__).parents[1]),
-        # Phase 1 Task 2b: the self-signing gateway is deprecated and opt-in; the relay path is tested in
+        # The self-signing gateway is deprecated and opt-in; the relay path is tested in
         # test_session_broker.py. This keeps the legacy path covered while it still exists.
         "CNA_ALLOW_LEGACY_GATEWAY": "1",
     }

@@ -90,10 +90,10 @@ class TrustStore:
         return candidates
 
     def _migrate_legacy_repo_key(self) -> None:
-        """Move a signing key created inside a repository (pre Phase 1) to the private state dir.
+        """Move a signing key created inside a repository to the private state dir.
 
         Keeps the same key so existing proof paths still verify, and removes the in-repo copy that a
-        launched agent could read (threat T-K1).
+        launched agent could read.
         """
         target = self._file_path()
         if target.exists():
@@ -181,7 +181,7 @@ class TrustStore:
         """Public keys this machine vouches for: the current key plus every key retired by rotation.
 
         Local proof verification trusts exactly this set. Keys embedded in a proof bundle are never trusted
-        on their own (claims C-P1, threat T-K3).
+        on their own.
         """
         keys = list(self._load_retired_public_keys())
         current = self.status().public_key

@@ -1,4 +1,4 @@
-"""Property-based tests (Phase 3 Task 4): path safety, policy matching, the secret scanner, and proof tampering.
+"""Property-based tests: path safety, policy matching, the secret scanner, and proof tampering.
 
 Each property is checked against an independent oracle or an invariant, over generated inputs, rather than a few
 hand-picked examples.

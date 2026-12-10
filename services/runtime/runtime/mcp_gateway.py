@@ -136,7 +136,7 @@ class MCPGateway:
         return self.store.load_mcp_tool_policy(_canonical_tool_id(server_id, tool_name)) or self.store.load_mcp_tool_policy(f"{server_id}:{tool_name}")
 
     def _listable_upstream_tool(self, server_id: str, tool: MCPToolDescriptor) -> bool:
-        """Only clean descriptions reach the model, and never one that changed after approval (T-M1, T-M2)."""
+        """Only clean descriptions reach the model, and never one that changed after approval."""
         if tool_description_tainted(tool):
             return False
         policy = self._upstream_policy(server_id, tool.name)
@@ -1063,7 +1063,7 @@ def _stdio_exchange(command: str, args: list[str], requests: list[dict[str, Any]
             chunks.append(chunk)
             total += len(chunk)
             if total > MAX_UPSTREAM_STDOUT_BYTES:
-                # Stop reading: a hostile server must not make the runtime buffer unbounded output (T-M4).
+                # Stop reading: a hostile server must not make the runtime buffer unbounded output.
                 too_large.set()
                 process.kill()
                 return

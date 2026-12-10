@@ -1,4 +1,6 @@
-# Constraint Manifold — Year 4000 Vision
+# Constraint Manifold (research notes)
+
+> Speculative research direction. The runtime implements a small, read-only subset of these ideas; none of it is a security boundary.
 
 ## The Problem with Boxes
 
@@ -102,7 +104,7 @@ The prior scar:
 
 This is the civilizational dimension: individual failures become warnings that protect all future agents. A burst of collapses in one day propagates as a systemic caution signal that fades as the collective recovers.
 
-In the year 4000 framing: you cannot act as if history doesn't exist. It is written into your viable region before you begin.
+In this framing, you cannot act as if history doesn't exist. It is written into your viable region before you begin.
 
 ---
 

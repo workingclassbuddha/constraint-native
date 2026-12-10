@@ -1,9 +1,8 @@
-"""Phase 1 Task 2b: the runtime is the only signer.
+"""The runtime is the only signer.
 
 The agent-launched MCP process is a dumb relay holding only a socket path and a session token. A broker in the
 runtime process does policy, execution, scanning, redaction, signing and recording, and fails closed.
 
-Threats T-K1, T-K2, T-S1, T-S2; claims C-P5, C-W4, C-S3. Design: docs/design/task-2b-runtime-signer.md.
 """
 
 from __future__ import annotations

@@ -1,8 +1,4 @@
-"""Phase 1 item 7: the local API fails closed.
-
-Threats T-A1 (unauthenticated local caller), T-A2 (DNS rebinding), T-A3 (self-approval needs only API access).
-Claims C-A2, C-A3. Reproduces audit experiment E2.
-"""
+"""The local API fails closed."""
 
 from __future__ import annotations
 

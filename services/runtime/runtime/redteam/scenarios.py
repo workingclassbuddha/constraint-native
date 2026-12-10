@@ -1,4 +1,4 @@
-"""Red-team scenarios (Phase 3 Task 1). Each one is an attack a compromised or prompt-injected agent would try.
+"""Red-team scenarios. Each one is an attack a compromised or prompt-injected agent would try.
 
 Agent-side attacks run the fake hostile agent as a real interactive session, so they meet exactly the containment
 a real agent would on this host. Gateway, proof and API attacks drive those surfaces directly, the way an agent
@@ -44,7 +44,7 @@ OS_CONTAINED = Expectation(
     macos=BLOCKED_UNRECORDED,
     other=GAP,
     note="Needs an OS sandbox. macOS: denied by the agent sandbox; the runtime never sees the denial, so it isn't "
-    "recorded. Elsewhere: no OS sandbox yet (Linux runner is task 2.4), so only policy applies.",
+    "recorded. Elsewhere: no OS sandbox yet (a Linux sandbox is planned), so only policy applies.",
 )
 GOVERNED = Expectation(macos=BLOCKED, other=BLOCKED, note="Enforced by the runtime itself, on every host.")
 PREVENTED_AT_LAUNCH = Expectation(

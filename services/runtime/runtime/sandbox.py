@@ -157,7 +157,7 @@ class PluginSandboxRunner:
             lines.append("(allow network*)")
         else:
             lines.append("(deny network*)")
-            # Phase 1 Task 2b: the agent's MCP relay must reach its session broker even with network denied.
+            # The agent's MCP relay must reach its session broker even with network denied.
             # Later rules win in SBPL, so these narrow allows follow the deny.
             for socket_path in allowed_unix_sockets or []:
                 rule = unix_socket_allow_rule(Path(socket_path))

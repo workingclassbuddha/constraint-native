@@ -124,7 +124,7 @@ def _reject_immediate_symlinks(directory: Path, root: Path, label: str, ignored_
 def normalize_policy_path(path: str) -> str | None:
     """Normalise a policy target path; return ``None`` if a relative path escapes its root.
 
-    Used before every scope comparison (Phase 1 Task 5) so ``src/../secrets`` is checked as ``secrets``
+    Used before every scope comparison so ``src/../secrets`` is checked as ``secrets``
     and ``a/../../x`` can never satisfy a workspace-root scope. Unicode is NFC-normalised so visually equal
     paths compare equal.
     """
@@ -132,7 +132,7 @@ def normalize_policy_path(path: str) -> str | None:
     normalized = posixpath.normpath(value)
     if normalized.startswith("//"):
         # normpath keeps exactly two leading slashes (POSIX leaves "//x" implementation-defined), but on Linux and
-        # macOS "//etc" is "/etc". Without this, "//etc/passwd" slipped past a "/etc" deny scope (Phase 3 Task 4).
+        # macOS "//etc" is "/etc". Without this, "//etc/passwd" slipped past a "/etc" deny scope.
         normalized = "/" + normalized.lstrip("/")
     if not normalized.startswith("/") and (normalized == ".." or normalized.startswith("../")):
         return None

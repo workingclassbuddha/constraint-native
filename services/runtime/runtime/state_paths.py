@@ -1,6 +1,6 @@
 """Per-user state locations that live outside any repository an agent works on.
 
-Threat T-K1: the signing key must not sit inside the repo tree, because launched agents start in a capsule
+The signing key must not sit inside the repo tree, because launched agents start in a capsule
 under ``<repo>/.cna`` and can walk up to it. ``CNA_STATE_DIR`` overrides the default.
 """
 

@@ -1,7 +1,4 @@
-"""Phase 1 Task 5: deny wins, paths are normalised before scope checks, decisions are labelled honestly.
-
-Threats T-K4 (proof misstates policy source); claims C-G2, C-G3, C-G5. Reproduces audit experiment E3.
-"""
+"""Deny wins, paths are normalised before scope checks, decisions are labelled honestly."""
 
 from __future__ import annotations
 

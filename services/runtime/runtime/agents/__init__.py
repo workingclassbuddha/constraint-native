@@ -1,6 +1,6 @@
 """Agent gateway package: launches agents inside a capsule, under policy, and records what they do.
 
-Split from the former single ``agents.py`` (Phase 3 Task 2) with no behaviour change. Import from here; the
+Split from the former single ``agents.py`` with no behaviour change. Import from here; the
 submodules are an internal layout:
 
 - ``adapters``     what differs per agent adapter (kind, executable, env var, config, containment)
