@@ -18,5 +18,9 @@ for (const name of names) {
     continue;
   }
   const { video } = await import(`./${name}.mjs`);
-  await render(video);
+  const out = await render(video);
+  if (name === "explainer") {
+    const { addSoundtrack } = await import("./add_soundtrack.mjs");
+    addSoundtrack(out);
+  }
 }
