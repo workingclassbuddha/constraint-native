@@ -177,7 +177,7 @@ Inside Hermes, ask it to check the firewall:
 you are inside a firewall, check it
 ```
 
-Expected result: Hermes can chat normally, sees only the managed `constraint_native` MCP server, and network requests are denied by policy.
+Expected result: Hermes can chat normally and sees only the managed `constraint_native` MCP server, whose network tool is denied by policy. The Hermes process itself can still reach the network unless you set `CNA_EGRESS_ALLOW` (see [known limitations](docs/known-limitations.md#network)).
 
 Codex works the same way:
 
@@ -185,7 +185,7 @@ Codex works the same way:
 constraint-native launch codex
 ```
 
-Expected result: Codex opens in `.cna/agent-sessions/{sessionId}/workspace` and uses the generated `CODEX_HOME` and managed MCP config. Network access is denied by the protected environment/policy.
+Expected result: Codex opens in `.cna/agent-sessions/{sessionId}/workspace` and uses the generated `CODEX_HOME` and managed MCP config. Its commands run in Codex's own read-only sandbox and the gateway's network tool is denied by policy, but the Codex process itself can still reach the network unless you set `CNA_EGRESS_ALLOW` (see [known limitations](docs/known-limitations.md#network)).
 
 The native app shows terminal-launched sessions under **Agents -> Recent Protected Sessions**. The app defaults to the latest three sessions and hides older/stale records behind **Show Technical History**.
 
