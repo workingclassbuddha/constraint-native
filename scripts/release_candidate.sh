@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build a versioned macOS release candidate: dist/ConstraintNative-<version>-<commit>-macos.zip + .sha256.
 #
-#   CNA_VERSION=0.1.0 CNA_BUILD_NUMBER=2 ./scripts/release_candidate.sh
+#   CNA_VERSION=0.1.1 CNA_BUILD_NUMBER=2 ./scripts/release_candidate.sh
 #
 # Signs with CNA_DEVELOPER_ID_APPLICATION when set (Developer ID + hardened runtime), otherwise ad-hoc.
 # Submits for notarization and staples when CNA_NOTARY_PROFILE is also set. Records the Gatekeeper
@@ -16,7 +16,7 @@ if [[ -n "$(git status --porcelain --untracked-files=no)" && "${CNA_ALLOW_DIRTY:
   exit 2
 fi
 
-export CNA_VERSION="${CNA_VERSION:-0.1.0}"
+export CNA_VERSION="${CNA_VERSION:-0.1.1}"
 export CNA_BUILD_NUMBER="${CNA_BUILD_NUMBER:-1}"
 export CNA_GIT_COMMIT="$(git rev-parse --short=12 HEAD)"
 APP="$ROOT/dist/Constraint Native.app"

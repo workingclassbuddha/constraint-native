@@ -7,7 +7,7 @@ APP_BUNDLE="$ROOT/dist/Constraint Native.app"
 PACKAGE_DIR="$ROOT/apps/macos/ConstraintNative"
 MODE="${1:-}"
 # Release metadata (scripts/release_candidate.sh sets these; local builds keep the defaults).
-CNA_VERSION="${CNA_VERSION:-0.1.0}"
+CNA_VERSION="${CNA_VERSION:-0.1.1}"
 CNA_BUILD_NUMBER="${CNA_BUILD_NUMBER:-1}"
 CNA_GIT_COMMIT="${CNA_GIT_COMMIT:-$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)}"
 RUNTIME_URL="http://127.0.0.1:8765/health"

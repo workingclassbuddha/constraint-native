@@ -2,7 +2,7 @@
 
 All notable changes are listed here. The project is alpha: expect breaking changes between minor versions.
 
-## Unreleased
+## 0.1.1 (alpha), 2026-12-10
 
 ### Security
 

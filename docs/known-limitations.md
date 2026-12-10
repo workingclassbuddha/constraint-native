@@ -1,4 +1,4 @@
-# Known limitations (0.1.0 alpha)
+# Known limitations (0.1.1 alpha)
 
 Constraint Native is alpha software. This page says plainly what it does **not** do yet, so you can decide where it
 fits. The detailed boundary model is in [security-boundaries.md](security-boundaries.md). The red-team scorecard
