@@ -1,0 +1,42 @@
+{
+  "name": "constraint-native-agents",
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "type": "module",
+  "bin": {
+    "constraint-native": "bin/constraint-native"
+  },
+  "workspaces": [
+    "apps/web"
+  ],
+  "scripts": {
+    "dev": "npm run dev -w apps/web",
+    "build": "npm run build -w apps/web",
+    "preview": "npm run preview -w apps/web",
+    "test": "npm run test -w apps/web",
+    "lint": "npm run lint -w apps/web",
+    "runtime:dev": "./scripts/cna_python.sh -m uvicorn runtime.api:app --reload --app-dir services/runtime --host 127.0.0.1",
+    "runtime:test": "./scripts/cna_python.sh -m pytest services/runtime",
+    "runtime:coverage": "./scripts/cna_python.sh -m pytest services/runtime -q --cov=runtime --cov-config=services/runtime/pyproject.toml --cov-report=term && ./scripts/cna_python.sh -m coverage report --rcfile=services/runtime/pyproject.toml --include=services/runtime/runtime/api/__init__.py,services/runtime/runtime/containment.py,services/runtime/runtime/egress.py,services/runtime/runtime/governance.py,services/runtime/runtime/path_safety.py,services/runtime/runtime/policy.py,services/runtime/runtime/proof.py,services/runtime/runtime/secrets.py,services/runtime/runtime/session_broker.py --fail-under=90",
+    "runtime:lint": "./scripts/cna_python.sh -m ruff check services/runtime",
+    "runtime:typecheck": "MYPYPATH=services/runtime ./scripts/cna_python.sh -m mypy --config-file services/runtime/pyproject.toml --follow-imports=silent services/runtime/runtime/signing.py services/runtime/runtime/proof.py services/runtime/runtime/policy.py services/runtime/runtime/path_safety.py services/runtime/runtime/secrets.py services/runtime/runtime/trust.py",
+    "runtime:doctor": "CNA_SQLITE_PATH=.cna/runtime.sqlite3 CNA_TRUST_BACKEND=file PYTHONPATH=services/runtime ./scripts/cna_python.sh -m runtime.cli doctor",
+    "runtime:gauntlet": "CNA_SQLITE_PATH=.cna/runtime.sqlite3 CNA_TRUST_BACKEND=file PYTHONPATH=services/runtime ./scripts/cna_python.sh -m runtime.cli gauntlet",
+    "runtime:redteam": "PYTHONPATH=services/runtime ./scripts/cna_python.sh -m runtime.cli gauntlet --redteam",
+    "runtime:proof-smoke": "./scripts/proof_smoke.sh",
+    "runtime:strict-probe": "CNA_SQLITE_PATH=.cna/runtime.sqlite3 CNA_TRUST_BACKEND=file PYTHONPATH=services/runtime ./scripts/cna_python.sh -m runtime.cli sandbox probe --strict-runner",
+    "runtime:smoke:openai": "CNA_SQLITE_PATH=.cna/runtime.sqlite3 CNA_TRUST_BACKEND=file PYTHONPATH=services/runtime ./scripts/cna_python.sh -m runtime.cli --provider openai --cwd services/runtime/tests/fixtures/buggy_repo --max-steps 3 --task \"Inspect calculator.py and propose the next safe action.\"",
+    "runtime:smoke:anthropic": "CNA_SQLITE_PATH=.cna/runtime.sqlite3 CNA_TRUST_BACKEND=file PYTHONPATH=services/runtime ./scripts/cna_python.sh -m runtime.cli --provider anthropic --cwd services/runtime/tests/fixtures/buggy_repo --max-steps 3 --task \"Inspect calculator.py and propose the next safe action.\"",
+    "launch:check": "npm run macos:build && npm run lint && npm run test && npm run build && npm run runtime:lint && npm run runtime:typecheck && npm run runtime:coverage && npm run runtime:doctor && npm run runtime:gauntlet && npm run runtime:redteam",
+    "public-beta:check": "npm run launch:check && npm run macos:test && npm run runtime:strict-probe && npm run runtime:proof-smoke && npm run macos:package",
+    "demo:hermes-firewall": "CNA_SQLITE_PATH=.cna/runtime.sqlite3 CNA_TRUST_BACKEND=file PYTHONPATH=services/runtime ./scripts/cna_python.sh -m runtime.cli demo hermes-firewall --fixture --confirm",
+    "mock:run": "CNA_SQLITE_PATH=.cna/runtime.sqlite3 CNA_TRUST_BACKEND=file PYTHONPATH=services/runtime ./scripts/cna_python.sh -m runtime.cli --cwd . --task \"Inspect the repository, run checks, and report the viable next step.\"",
+    "cna:doctor": "npm run runtime:doctor",
+    "macos:build": "swift build --package-path apps/macos/ConstraintNative",
+    "macos:test": "swift test --package-path apps/macos/ConstraintNative",
+    "macos:run": "./script/build_and_run.sh",
+    "macos:package": "./scripts/package_macos.sh",
+    "video:demo": "node scripts/render_launch_video.mjs",
+    "package:acceptance": "./scripts/acceptance_package.sh"
+  }
+}

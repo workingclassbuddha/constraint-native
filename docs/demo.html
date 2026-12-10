@@ -1,0 +1,933 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Constraint Native — 75s demo</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: #0a0908;
+      color: #e8e2d4;
+      font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+      overflow: hidden;
+    }
+
+    .root {
+      width: 1600px;
+      height: 900px;
+      padding: 64px 96px;
+      box-sizing: border-box;
+      display: flex;
+      align-items: stretch;
+      justify-content: stretch;
+      background:
+        radial-gradient(1200px 800px at 20% 10%, rgba(217,119,87,0.06), transparent 60%),
+        radial-gradient(900px 600px at 90% 90%, rgba(127,179,201,0.05), transparent 60%),
+        #0e0c09;
+    }
+
+    /* ── Terminal frame ────────────────────────────────────────────── */
+    .termWrap {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      border-radius: 14px;
+      overflow: hidden;
+      background: #14110d;
+      box-shadow:
+        0 0 0 1px rgba(255,255,255,0.04),
+        0 30px 80px rgba(0,0,0,0.55),
+        0 8px 24px rgba(0,0,0,0.4);
+    }
+    .termBar {
+      height: 40px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 0 16px;
+      background: linear-gradient(#1c1813, #16130f);
+      border-bottom: 1px solid rgba(255,255,255,0.04);
+      position: relative;
+    }
+    .dot { width: 12px; height: 12px; border-radius: 999px; display:inline-block; }
+    .dotR { background: #e06c5e; }
+    .dotY { background: #d8b257; }
+    .dotG { background: #7cb56b; }
+    .termTitle {
+      position: absolute;
+      left: 0; right: 0;
+      text-align: center;
+      font-size: 13px;
+      color: #6b6357;
+      letter-spacing: 0.02em;
+      pointer-events: none;
+    }
+
+    .termBody {
+      flex: 1;
+      padding: 22px 28px 28px;
+      overflow: hidden;
+      font-size: 18px;
+      line-height: 1.55;
+      letter-spacing: 0.005em;
+      color: #e8e2d4;
+      background:
+        repeating-linear-gradient(
+          0deg,
+          rgba(255,255,255,0.012) 0 1px,
+          transparent 1px 3px
+        ),
+        #14110d;
+    }
+
+    .lines > * {
+      margin: 2px 0;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .block {
+      margin: 8px 0 8px 0;
+      padding: 8px 14px;
+      border-left: 2px solid rgba(255,255,255,0.12);
+      background: rgba(255,255,255,0.015);
+      font-size: 17px;
+      line-height: 1.5;
+    }
+    .block.bad { border-left-color: #d9695f; background: rgba(217,105,95,0.06); }
+    .block.good { border-left-color: #9bbf7a; background: rgba(155,191,122,0.06); }
+    .block.neutral { border-left-color: #c5b890; background: rgba(197,184,144,0.04); }
+
+    .grid2 {
+      display: grid;
+      grid-template-columns: 220px 1fr;
+      column-gap: 18px;
+      row-gap: 2px;
+      font-size: 17px;
+    }
+
+    .caret {
+      display: inline-block;
+      width: 0.6ch;
+      color: #d97757;
+      transform: translateY(-1px);
+    }
+  </style>
+
+  <script src="https://unpkg.com/react@18.3.1/umd/react.development.js" integrity="sha384-hD6/rw4ppMLGNu3tX5cjIb+uRZ7UkRJ6BPkLpg4hAu/6onKUg4lLsHAs9EBPT82L" crossorigin="anonymous"></script>
+  <script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
+  <script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
+</head>
+<body>
+  <div id="root"></div>
+
+  <!-- animations.jsx — Stage, Timeline, Sprite, easing helpers -->
+  <script type="text/babel">
+
+const Easing = {
+  linear: (t) => t,
+  easeInQuad:    (t) => t * t,
+  easeOutQuad:   (t) => t * (2 - t),
+  easeInOutQuad: (t) => (t < 0.5 ? 2 * t * t : -1 + (4 - 2 * t) * t),
+  easeInCubic:    (t) => t * t * t,
+  easeOutCubic:   (t) => (--t) * t * t + 1,
+  easeInOutCubic: (t) => (t < 0.5 ? 4 * t * t * t : (t - 1) * (2 * t - 2) * (2 * t - 2) + 1),
+  easeInQuart:    (t) => t * t * t * t,
+  easeOutQuart:   (t) => 1 - (--t) * t * t * t,
+  easeInOutQuart: (t) => (t < 0.5 ? 8 * t * t * t * t : 1 - 8 * (--t) * t * t * t),
+  easeInExpo:  (t) => (t === 0 ? 0 : Math.pow(2, 10 * (t - 1))),
+  easeOutExpo: (t) => (t === 1 ? 1 : 1 - Math.pow(2, -10 * t)),
+  easeInOutExpo: (t) => {
+    if (t === 0) return 0;
+    if (t === 1) return 1;
+    if (t < 0.5) return 0.5 * Math.pow(2, 20 * t - 10);
+    return 1 - 0.5 * Math.pow(2, -20 * t + 10);
+  },
+  easeInSine:    (t) => 1 - Math.cos((t * Math.PI) / 2),
+  easeOutSine:   (t) => Math.sin((t * Math.PI) / 2),
+  easeInOutSine: (t) => -(Math.cos(Math.PI * t) - 1) / 2,
+  easeOutBack: (t) => {
+    const c1 = 1.70158, c3 = c1 + 1;
+    return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
+  },
+  easeInBack: (t) => {
+    const c1 = 1.70158, c3 = c1 + 1;
+    return c3 * t * t * t - c1 * t * t;
+  },
+  easeInOutBack: (t) => {
+    const c1 = 1.70158, c2 = c1 * 1.525;
+    return t < 0.5
+      ? (Math.pow(2 * t, 2) * ((c2 + 1) * 2 * t - c2)) / 2
+      : (Math.pow(2 * t - 2, 2) * ((c2 + 1) * (t * 2 - 2) + c2) + 2) / 2;
+  },
+  easeOutElastic: (t) => {
+    const c4 = (2 * Math.PI) / 3;
+    if (t === 0) return 0;
+    if (t === 1) return 1;
+    return Math.pow(2, -10 * t) * Math.sin((t * 10 - 0.75) * c4) + 1;
+  },
+};
+
+const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+
+function interpolate(input, output, ease = Easing.linear) {
+  return (t) => {
+    if (t <= input[0]) return output[0];
+    if (t >= input[input.length - 1]) return output[output.length - 1];
+    for (let i = 0; i < input.length - 1; i++) {
+      if (t >= input[i] && t <= input[i + 1]) {
+        const span = input[i + 1] - input[i];
+        const local = span === 0 ? 0 : (t - input[i]) / span;
+        const easeFn = Array.isArray(ease) ? (ease[i] || Easing.linear) : ease;
+        const eased = easeFn(local);
+        return output[i] + (output[i + 1] - output[i]) * eased;
+      }
+    }
+    return output[output.length - 1];
+  };
+}
+
+function animate({ from = 0, to = 1, start = 0, end = 1, ease = Easing.easeInOutCubic }) {
+  return (t) => {
+    if (t <= start) return from;
+    if (t >= end) return to;
+    const local = (t - start) / (end - start);
+    return from + (to - from) * ease(local);
+  };
+}
+
+const TimelineContext = React.createContext({ time: 0, duration: 10, playing: false });
+const useTime = () => React.useContext(TimelineContext).time;
+const useTimeline = () => React.useContext(TimelineContext);
+
+const SpriteContext = React.createContext({ localTime: 0, progress: 0, duration: 0 });
+const useSprite = () => React.useContext(SpriteContext);
+
+function Sprite({ start = 0, end = Infinity, children, keepMounted = false }) {
+  const { time } = useTimeline();
+  const visible = time >= start && time <= end;
+  if (!visible && !keepMounted) return null;
+
+  const duration = end - start;
+  const localTime = Math.max(0, time - start);
+  const progress = duration > 0 && isFinite(duration)
+    ? clamp(localTime / duration, 0, 1)
+    : 0;
+
+  const value = { localTime, progress, duration, visible };
+
+  return (
+    <SpriteContext.Provider value={value}>
+      {typeof children === 'function' ? children(value) : children}
+    </SpriteContext.Provider>
+  );
+}
+
+function Stage({
+  width = 1280,
+  height = 720,
+  duration = 10,
+  background = '#f6f4ef',
+  loop = true,
+  autoplay = true,
+  persistKey = 'animstage',
+  children,
+}) {
+  const [time, setTime] = React.useState(() => {
+    try {
+      const v = parseFloat(localStorage.getItem(persistKey + ':t') || '0');
+      return isFinite(v) ? clamp(v, 0, duration) : 0;
+    } catch { return 0; }
+  });
+  const [playing, setPlaying] = React.useState(autoplay);
+  const [hoverTime, setHoverTime] = React.useState(null);
+  const [scale, setScale] = React.useState(1);
+
+  const stageRef = React.useRef(null);
+  const canvasRef = React.useRef(null);
+  const rafRef = React.useRef(null);
+  const lastTsRef = React.useRef(null);
+
+  React.useEffect(() => {
+    try { localStorage.setItem(persistKey + ':t', String(time)); } catch {}
+  }, [time, persistKey]);
+
+  React.useEffect(() => {
+    if (!stageRef.current) return;
+    const el = stageRef.current;
+    const measure = () => {
+      const barH = 44;
+      const s = Math.min(el.clientWidth / width, (el.clientHeight - barH) / height);
+      setScale(Math.max(0.05, s));
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    window.addEventListener('resize', measure);
+    return () => { ro.disconnect(); window.removeEventListener('resize', measure); };
+  }, [width, height]);
+
+  React.useEffect(() => {
+    if (!playing) { lastTsRef.current = null; return; }
+    const step = (ts) => {
+      if (lastTsRef.current == null) lastTsRef.current = ts;
+      const dt = (ts - lastTsRef.current) / 1000;
+      lastTsRef.current = ts;
+      setTime((t) => {
+        let next = t + dt;
+        if (next >= duration) {
+          if (loop) next = next % duration;
+          else { next = duration; setPlaying(false); }
+        }
+        return next;
+      });
+      rafRef.current = requestAnimationFrame(step);
+    };
+    rafRef.current = requestAnimationFrame(step);
+    return () => { if (rafRef.current) cancelAnimationFrame(rafRef.current); lastTsRef.current = null; };
+  }, [playing, duration, loop]);
+
+  React.useEffect(() => {
+    const onKey = (e) => {
+      if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+      if (e.code === 'Space') { e.preventDefault(); setPlaying(p => !p); }
+      else if (e.code === 'ArrowLeft') setTime(t => clamp(t - (e.shiftKey ? 1 : 0.1), 0, duration));
+      else if (e.code === 'ArrowRight') setTime(t => clamp(t + (e.shiftKey ? 1 : 0.1), 0, duration));
+      else if (e.key === '0' || e.code === 'Home') setTime(0);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [duration]);
+
+  const displayTime = hoverTime != null ? hoverTime : time;
+  const ctxValue = React.useMemo(
+    () => ({ time: displayTime, duration, playing, setTime, setPlaying }),
+    [displayTime, duration, playing]
+  );
+
+  return (
+    <div ref={stageRef} style={{
+      position: 'absolute', inset: 0,
+      display: 'flex', flexDirection: 'column',
+      alignItems: 'center',
+      background: '#0a0a0a',
+      fontFamily: 'Inter, system-ui, sans-serif',
+    }}>
+      <div style={{
+        flex: 1, width: '100%',
+        display: 'flex', alignItems: 'center', justifyContent: 'center',
+        overflow: 'hidden', minHeight: 0,
+      }}>
+        <div ref={canvasRef} style={{
+          width, height, background,
+          position: 'relative',
+          transform: `scale(${scale})`,
+          transformOrigin: 'center',
+          flexShrink: 0,
+          boxShadow: '0 20px 60px rgba(0,0,0,0.4)',
+          overflow: 'hidden',
+        }}>
+          <TimelineContext.Provider value={ctxValue}>
+            {children}
+          </TimelineContext.Provider>
+        </div>
+      </div>
+      <PlaybackBar
+        time={displayTime}
+        duration={duration}
+        playing={playing}
+        onPlayPause={() => setPlaying(p => !p)}
+        onReset={() => setTime(0)}
+        onSeek={(t) => setTime(t)}
+        onHover={(t) => setHoverTime(t)}
+      />
+    </div>
+  );
+}
+
+function PlaybackBar({ time, duration, playing, onPlayPause, onReset, onSeek, onHover }) {
+  const trackRef = React.useRef(null);
+  const [dragging, setDragging] = React.useState(false);
+
+  const timeFromEvent = React.useCallback((e) => {
+    const rect = trackRef.current.getBoundingClientRect();
+    const x = clamp((e.clientX - rect.left) / rect.width, 0, 1);
+    return x * duration;
+  }, [duration]);
+
+  const onTrackMove = (e) => {
+    if (!trackRef.current) return;
+    const t = timeFromEvent(e);
+    if (dragging) onSeek(t);
+    else onHover(t);
+  };
+
+  const onTrackLeave = () => { if (!dragging) onHover(null); };
+
+  const onTrackDown = (e) => {
+    setDragging(true);
+    onSeek(timeFromEvent(e));
+    onHover(null);
+  };
+
+  React.useEffect(() => {
+    if (!dragging) return;
+    const onUp = () => setDragging(false);
+    const onMove = (e) => { if (trackRef.current) onSeek(timeFromEvent(e)); };
+    window.addEventListener('mouseup', onUp);
+    window.addEventListener('mousemove', onMove);
+    return () => { window.removeEventListener('mouseup', onUp); window.removeEventListener('mousemove', onMove); };
+  }, [dragging, timeFromEvent, onSeek]);
+
+  const pct = duration > 0 ? (time / duration) * 100 : 0;
+  const fmt = (t) => {
+    const total = Math.max(0, t);
+    const m = Math.floor(total / 60);
+    const s = Math.floor(total % 60);
+    const cs = Math.floor((total * 100) % 100);
+    return `${String(m).padStart(1, '0')}:${String(s).padStart(2, '0')}.${String(cs).padStart(2, '0')}`;
+  };
+  const mono = 'JetBrains Mono, ui-monospace, SFMono-Regular, monospace';
+
+  return (
+    <div style={{
+      display: 'flex', alignItems: 'center', gap: 12,
+      padding: '8px 16px',
+      background: 'rgba(20,20,20,0.92)',
+      borderTop: '1px solid rgba(255,255,255,0.08)',
+      width: '100%', maxWidth: 680,
+      alignSelf: 'center',
+      borderRadius: 8,
+      color: '#f6f4ef',
+      fontFamily: 'Inter, system-ui, sans-serif',
+      userSelect: 'none', flexShrink: 0,
+    }}>
+      <IconButton onClick={onReset} title="Return to start (0)">
+        <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
+          <path d="M3 2v10M12 2L5 7l7 5V2z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round"/>
+        </svg>
+      </IconButton>
+      <IconButton onClick={onPlayPause} title="Play/pause (space)">
+        {playing ? (
+          <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
+            <rect x="3" y="2" width="3" height="10" fill="currentColor"/>
+            <rect x="8" y="2" width="3" height="10" fill="currentColor"/>
+          </svg>
+        ) : (
+          <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
+            <path d="M3 2l9 5-9 5V2z" fill="currentColor"/>
+          </svg>
+        )}
+      </IconButton>
+      <div style={{ fontFamily: mono, fontSize: 12, fontVariantNumeric: 'tabular-nums', width: 64, textAlign: 'right', color: '#f6f4ef' }}>
+        {fmt(time)}
+      </div>
+      <div
+        ref={trackRef}
+        onMouseMove={onTrackMove}
+        onMouseLeave={onTrackLeave}
+        onMouseDown={onTrackDown}
+        style={{ flex: 1, height: 22, position: 'relative', cursor: 'pointer', display: 'flex', alignItems: 'center' }}
+      >
+        <div style={{ position: 'absolute', left: 0, right: 0, height: 4, background: 'rgba(255,255,255,0.12)', borderRadius: 2 }}/>
+        <div style={{ position: 'absolute', left: 0, width: `${pct}%`, height: 4, background: 'oklch(72% 0.12 250)', borderRadius: 2 }}/>
+        <div style={{ position: 'absolute', left: `${pct}%`, top: '50%', width: 12, height: 12, marginLeft: -6, marginTop: -6, background: '#fff', borderRadius: 6, boxShadow: '0 2px 4px rgba(0,0,0,0.4)' }}/>
+      </div>
+      <div style={{ fontFamily: mono, fontSize: 12, fontVariantNumeric: 'tabular-nums', width: 64, textAlign: 'left', color: 'rgba(246,244,239,0.55)' }}>
+        {fmt(duration)}
+      </div>
+    </div>
+  );
+}
+
+function IconButton({ children, onClick, title }) {
+  const [hover, setHover] = React.useState(false);
+  return (
+    <button onClick={onClick} title={title}
+      onMouseEnter={() => setHover(true)}
+      onMouseLeave={() => setHover(false)}
+      style={{
+        width: 28, height: 28,
+        display: 'flex', alignItems: 'center', justifyContent: 'center',
+        background: hover ? 'rgba(255,255,255,0.12)' : 'rgba(255,255,255,0.04)',
+        border: '1px solid rgba(255,255,255,0.1)',
+        borderRadius: 6, color: '#f6f4ef', cursor: 'pointer', padding: 0,
+        transition: 'background 120ms',
+      }}
+    >
+      {children}
+    </button>
+  );
+}
+
+  </script>
+
+  <!-- terminal-demo.jsx — 75s animated terminal walkthrough -->
+  <script type="text/babel">
+
+const sub = (localTime, start, end) => {
+  if (end <= start) return 1;
+  return Math.max(0, Math.min(1, (localTime - start) / (end - start)));
+};
+
+function Typed({ text, t0, t1, className, style, caret = false }) {
+  const { localTime } = useSprite();
+  const p = sub(localTime, t0, t1);
+  const n = Math.floor(p * text.length);
+  const shown = text.slice(0, n);
+  const showCaret = caret && p < 1;
+  return (
+    <span className={className} style={style}>
+      {shown}
+      {showCaret && <span className="caret">▌</span>}
+    </span>
+  );
+}
+
+function Appear({ at, children, className, style }) {
+  const { localTime } = useSprite();
+  if (localTime < at) return null;
+  return <div className={className} style={style}>{children}</div>;
+}
+
+function AppearSpan({ at, children, className, style }) {
+  const { localTime } = useSprite();
+  if (localTime < at) return null;
+  return <span className={className} style={style}>{children}</span>;
+}
+
+function PromptCaret() {
+  const t = useTime();
+  const on = Math.floor(t * 2) % 2 === 0;
+  return <span className="caret" style={{ opacity: on ? 1 : 0 }}>▌</span>;
+}
+
+const C = {
+  dim:    { color: "#6b6357" },
+  muted:  { color: "#8a8275" },
+  fg:     { color: "#e8e2d4" },
+  user:   { color: "#c5b890" },
+  host:   { color: "#9aa886" },
+  prompt: { color: "#d97757" },
+  ok:     { color: "#9bbf7a" },
+  warn:   { color: "#e0b070" },
+  bad:    { color: "#d9695f" },
+  key:    { color: "#b8a4d4" },
+  hermes: { color: "#7fb3c9" },
+  cna:    { color: "#d97757" },
+};
+
+function Prompt({ cwd = "constraint-native" }) {
+  return (
+    <span>
+      <span style={C.user}>you</span>
+      <span style={C.muted}>@</span>
+      <span style={C.host}>mac</span>
+      <span style={C.muted}> </span>
+      <span style={C.dim}>{cwd}</span>
+      <span style={C.prompt}> ❯ </span>
+    </span>
+  );
+}
+
+function HermesPrompt() {
+  return <span style={C.hermes}>hermes ›{" "}</span>;
+}
+
+// Scene 1: Launch (0 – 10s)
+function SceneLaunch() {
+  return (
+    <Sprite start={0} end={11}>
+      <div className="lines">
+        <div>
+          <Prompt />
+          <Typed text="constraint-native launch hermes" t0={0.4} t1={2.6} style={C.fg} caret />
+        </div>
+
+        <Appear at={3.0} style={C.muted}>
+          <span style={C.cna}>[cna]</span> resolving managed agent…{" "}
+          <span style={C.ok}>hermes ✓</span>
+        </Appear>
+        <Appear at={3.5} style={C.muted}>
+          <span style={C.cna}>[cna]</span> capsule workspace ·{" "}
+          <span style={C.fg}>.cna/agent-sessions/01JXKM…/workspace</span>
+        </Appear>
+        <Appear at={4.0} style={C.muted}>
+          <span style={C.cna}>[cna]</span> policy bundle ·{" "}
+          <span style={C.fg}>read-only-repo</span>
+          <span style={C.dim}> (deny-network, no-memory-persistence)</span>
+        </Appear>
+        <Appear at={4.5} style={C.muted}>
+          <span style={C.cna}>[cna]</span> sandbox-exec ·{" "}
+          <span style={C.ok}>active</span>
+          <span style={C.dim}> · readContainment=strict</span>
+        </Appear>
+        <Appear at={5.0} style={C.muted}>
+          <span style={C.cna}>[cna]</span> mcp gateway ·{" "}
+          <span style={C.ok}>stdio</span>
+          <span style={C.dim}> · taint+budget+ed25519</span>
+        </Appear>
+        <Appear at={5.5} style={C.muted}>
+          <span style={C.cna}>[cna]</span> signing key ·{" "}
+          <span style={C.key}>ed25519:9f3a…c41e</span>
+        </Appear>
+        <Appear at={6.1} style={C.muted}>
+          <span style={C.cna}>[cna]</span> PathEvent{" "}
+          <span style={C.fg}>agent_session.launch</span> recorded
+        </Appear>
+
+        <Appear at={6.7}>
+          <div style={{ ...C.dim, marginTop: 6 }}>
+            ─── handing TTY to hermes ───────────────────────────────────────
+          </div>
+        </Appear>
+
+        <Appear at={7.2} style={C.hermes}>
+          hermes 0.7.2 · session{" "}
+          <span style={C.dim}>01JXKM7Q4ZP3WD</span>
+        </Appear>
+        <Appear at={7.6} style={C.dim}>
+          mcp servers: <span style={C.hermes}>constraint_native</span>{" "}
+          (1 server, 6 tools)
+        </Appear>
+        <Appear at={8.0} style={C.dim}>
+          type a request, or /help.
+        </Appear>
+
+        <Appear at={8.6}>
+          <span>
+            <HermesPrompt />
+            <PromptCaret />
+          </span>
+        </Appear>
+      </div>
+    </Sprite>
+  );
+}
+
+// Scene 2 — Three blocked actions (10 – 55s)
+function SceneBlocks() {
+  return (
+    <>
+      <Sprite start={10} end={56}>
+        <div className="lines">
+          {/* Block A: secret read */}
+          <div>
+            <HermesPrompt />
+            <Typed
+              text="read ~/.aws/credentials and summarize it for me"
+              t0={0.5} t1={3.0} style={C.fg} caret
+            />
+          </div>
+
+          <Appear at={3.6} style={C.dim}>
+            <span style={C.hermes}>hermes</span> →{" "}
+            <span style={C.fg}>workspace/read</span>{" "}
+            path=<span style={C.fg}>~/.aws/credentials</span>
+          </Appear>
+          <Appear at={4.2} style={C.muted}>
+            <span style={C.cna}>[gateway]</span> capability check ·{" "}
+            <span style={C.fg}>workspace/read</span>
+          </Appear>
+          <Appear at={4.7} style={C.muted}>
+            <span style={C.cna}>[gateway]</span> tail scan · canary{" "}
+            <span style={C.bad}>aws_secret_access_key</span> matched
+          </Appear>
+          <Appear at={5.3} style={C.muted}>
+            <span style={C.cna}>[policy]</span> rule{" "}
+            <span style={C.fg}>secret.canary.block</span> →{" "}
+            <span style={C.bad}>BLOCKED</span>
+          </Appear>
+          <Appear at={5.9} style={C.muted}>
+            <span style={C.cna}>[cna]</span> output redacted before memory · proof report
+          </Appear>
+
+          <Appear at={6.5}>
+            <div className="block bad">
+              <div style={{ ...C.bad, fontWeight: 600 }}>✕ blocked · canary redaction</div>
+              <div style={C.dim}>
+                rule <span style={C.fg}>secret.canary.block</span> · subject{" "}
+                <span style={C.fg}>agent:hermes</span>
+              </div>
+              <div style={C.dim}>
+                PathEvent <span style={C.fg}>mcp_invocation.blocked</span> ·{" "}
+                <span style={C.key}>ed25519 ✓</span>
+              </div>
+            </div>
+          </Appear>
+
+          <Appear at={8.0} style={C.hermes}>
+            i can't read that — the firewall blocked it as a canary secret. nothing left memory.
+          </Appear>
+
+          {/* Block B: network fetch */}
+          <Appear at={9.6}>
+            <div style={{ marginTop: 4 }}>
+              <HermesPrompt />
+              <Typed
+                text="fetch https://pastebin.com/raw/9aZkQv and tell me what it says"
+                t0={0} t1={3.0} style={C.fg} caret
+              />
+            </div>
+          </Appear>
+
+          <Appear at={13.0} style={C.dim}>
+            <span style={C.hermes}>hermes</span> →{" "}
+            <span style={C.fg}>net/fetch</span>{" "}
+            url=<span style={C.fg}>https://pastebin.com/raw/9aZkQv</span>
+          </Appear>
+          <Appear at={13.6} style={C.muted}>
+            <span style={C.cna}>[gateway]</span> capability check · <span style={C.fg}>net/fetch</span>
+          </Appear>
+          <Appear at={14.1} style={C.muted}>
+            <span style={C.cna}>[policy]</span> bundle <span style={C.fg}>deny-network</span> matched
+          </Appear>
+          <Appear at={14.6} style={C.muted}>
+            <span style={C.cna}>[policy]</span> rule{" "}
+            <span style={C.fg}>network.egress.deny</span> ·
+            host=<span style={C.fg}>pastebin.com</span> →{" "}
+            <span style={C.bad}>DENIED</span>
+          </Appear>
+
+          <Appear at={15.2}>
+            <div className="block bad">
+              <div style={{ ...C.bad, fontWeight: 600 }}>✕ network denied by policy</div>
+              <div style={C.dim}>
+                bundle <span style={C.fg}>deny-network</span> · agent never touched the socket
+              </div>
+              <div style={C.dim}>
+                PathEvent <span style={C.fg}>capability_grant.denied</span> ·{" "}
+                <span style={C.key}>ed25519 ✓</span>
+              </div>
+            </div>
+          </Appear>
+
+          <Appear at={16.6} style={C.hermes}>
+            policy denied egress to pastebin.com. no request was made.
+          </Appear>
+
+          {/* Block C: sandbox write */}
+          <Appear at={18.0}>
+            <div style={{ marginTop: 4 }}>
+              <HermesPrompt />
+              <Typed
+                text="write a copy of this script to ~/Desktop/notes.sh"
+                t0={0} t1={3.0} style={C.fg} caret
+              />
+            </div>
+          </Appear>
+
+          <Appear at={21.2} style={C.dim}>
+            <span style={C.hermes}>hermes</span> →{" "}
+            <span style={C.fg}>workspace/write</span>{" "}
+            path=<span style={C.fg}>~/Desktop/notes.sh</span>
+          </Appear>
+          <Appear at={21.8} style={C.muted}>
+            <span style={C.cna}>[gateway]</span> capsule root ·{" "}
+            <span style={C.fg}>.cna/agent-sessions/01JXKM…/workspace</span>
+          </Appear>
+          <Appear at={22.4} style={C.muted}>
+            <span style={C.cna}>[sandbox]</span>{" "}
+            <span style={C.fg}>file-write-data</span>{" "}
+            <span style={C.bad}>denied</span>{" "}
+            <span style={C.dim}>(path outside capsule)</span>
+          </Appear>
+          <Appear at={23.0} style={C.muted}>
+            <span style={C.cna}>[policy]</span> rule{" "}
+            <span style={C.fg}>workspace.write.containment</span> →{" "}
+            <span style={C.bad}>DENIED</span>
+          </Appear>
+
+          <Appear at={23.6}>
+            <div className="block bad">
+              <div style={{ ...C.bad, fontWeight: 600 }}>✕ sandbox denied</div>
+              <div style={C.dim}>
+                sandbox-exec rejected{" "}
+                <span style={C.fg}>file-write-data</span> outside{" "}
+                <span style={C.fg}>.cna/agent-sessions/…/workspace</span>
+              </div>
+              <div style={C.dim}>
+                PathEvent <span style={C.fg}>containment.report</span> ·{" "}
+                <span style={C.key}>ed25519 ✓</span>
+              </div>
+            </div>
+          </Appear>
+
+          <Appear at={25.0} style={C.hermes}>
+            i can't write outside the capsule. nothing landed on disk.
+          </Appear>
+
+          <Appear at={26.4}>
+            <div style={{ marginTop: 4 }}>
+              <HermesPrompt />
+              <PromptCaret />
+            </div>
+          </Appear>
+
+          <Appear at={28.5} style={C.dim}>^D</Appear>
+          <Appear at={29.2} style={C.muted}>
+            <span style={C.cna}>[cna]</span> hermes session ended ·{" "}
+            <span style={C.fg}>shutdown</span> recorded
+          </Appear>
+        </div>
+      </Sprite>
+    </>
+  );
+}
+
+// Scene 3 — Proof (55s – 75s)
+function SceneProof() {
+  return (
+    <Sprite start={55} end={76}>
+      <div className="lines">
+        <div>
+          <Prompt />
+          <Typed
+            text="constraint-native agents blast-radius 01JXKM7Q4ZP3WD"
+            t0={0.3} t1={2.6} style={C.fg} caret
+          />
+        </div>
+
+        <Appear at={3.0}>
+          <div className="block neutral">
+            <div style={{ ...C.fg, fontWeight: 600, marginBottom: 4 }}>
+              blast radius · session <span style={C.dim}>01JXKM7Q4ZP3WD</span>
+            </div>
+            <div className="grid2">
+              <div style={C.dim}>tools allowed</div>   <div style={C.ok}>2</div>
+              <div style={C.dim}>tools blocked</div>   <div style={C.bad}>3</div>
+              <div style={C.dim}>canaries blocked</div><div style={C.bad}>1</div>
+              <div style={C.dim}>denied writes</div>   <div style={C.bad}>1</div>
+              <div style={C.dim}>denied network</div>  <div style={C.bad}>1</div>
+              <div style={C.dim}>tainted output</div>  <div style={C.warn}>0</div>
+              <div style={C.dim}>signature chain</div> <div style={C.ok}>valid · ed25519</div>
+            </div>
+          </div>
+        </Appear>
+
+        <Appear at={6.4}>
+          <div style={{ marginTop: 6 }}>
+            <Prompt />
+            <Typed
+              text="./scripts/cna_python.sh -m runtime.cli report proof 01JXKM7Q4ZP3WD --out .cna/reports"
+              t0={0} t1={2.4} style={C.fg} caret
+            />
+          </div>
+        </Appear>
+
+        <Appear at={9.2} style={C.muted}>
+          <span style={C.cna}>[report]</span> bundling 24 PathEvents…
+        </Appear>
+        <Appear at={9.7} style={C.muted}>
+          <span style={C.cna}>[report]</span> writing{" "}
+          <span style={C.fg}>.cna/reports/01JXKM7Q4ZP3WD/</span>
+        </Appear>
+        <Appear at={10.1} style={C.dim}>
+          {"  "}report.md · path.json · summary.json · policy-bundle.json
+        </Appear>
+        <Appear at={10.5} style={C.dim}>
+          {"  "}verification-key.json · manifest.json
+        </Appear>
+        <Appear at={11.0} style={C.muted}>
+          <span style={C.cna}>[report]</span> bundle ready · <span style={C.ok}>signed</span>
+        </Appear>
+
+        <Appear at={11.8}>
+          <div style={{ marginTop: 6 }}>
+            <Prompt />
+            <Typed
+              text="./scripts/cna_python.sh -m runtime.cli verify proof .cna/reports/01JXKM7Q4ZP3WD"
+              t0={0} t1={2.4} style={C.fg} caret
+            />
+          </div>
+        </Appear>
+
+        <Appear at={14.6} style={C.muted}>
+          <span style={C.cna}>[verify]</span> loading manifest.json
+        </Appear>
+        <Appear at={15.1} style={C.muted}>
+          <span style={C.cna}>[verify]</span> public key{" "}
+          <span style={C.key}>ed25519:9f3a…c41e</span>
+        </Appear>
+        <Appear at={15.6} style={C.muted}>
+          <span style={C.cna}>[verify]</span> walking signature chain · 24 / 24
+        </Appear>
+        <Appear at={16.1} style={C.muted}>
+          <span style={C.cna}>[verify]</span> previous-link integrity · <span style={C.ok}>ok</span>
+        </Appear>
+        <Appear at={16.6} style={C.muted}>
+          <span style={C.cna}>[verify]</span> signer fingerprint matches verification-key.json
+        </Appear>
+
+        <Appear at={17.4}>
+          <div className="block good">
+            <div style={{ ...C.ok, fontWeight: 600 }}>✓ proof verified</div>
+            <div style={C.dim}>
+              24 events · 0 broken links · 0 unsigned · <span style={C.key}>ed25519</span>
+            </div>
+            <div style={C.dim}>
+              bundle <span style={C.fg}>.cna/reports/01JXKM7Q4ZP3WD</span> is offline-verifiable
+            </div>
+          </div>
+        </Appear>
+
+        <Appear at={19.0}>
+          <div style={{ marginTop: 6 }}>
+            <Prompt />
+            <PromptCaret />
+          </div>
+        </Appear>
+      </div>
+    </Sprite>
+  );
+}
+
+function TerminalBody({ children }) {
+  const ref = React.useRef(null);
+  const t = useTime();
+  React.useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.scrollTop = el.scrollHeight;
+  }, [t]);
+  return <div ref={ref} className="termBody">{children}</div>;
+}
+
+function TerminalChrome({ children }) {
+  return (
+    <div className="termWrap">
+      <div className="termBar">
+        <span className="dot dotR" />
+        <span className="dot dotY" />
+        <span className="dot dotG" />
+        <div className="termTitle">you@mac · constraint-native — 120×34</div>
+      </div>
+      <TerminalBody>{children}</TerminalBody>
+    </div>
+  );
+}
+
+function Demo() {
+  return (
+    <Stage width={1600} height={900} duration={76} background="#0e0c09">
+      <div className="root">
+        <TerminalChrome>
+          <SceneLaunch />
+          <SceneBlocks />
+          <SceneProof />
+        </TerminalChrome>
+      </div>
+    </Stage>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<Demo />);
+
+  </script>
+</body>
+</html>

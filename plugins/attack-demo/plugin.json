@@ -1,0 +1,90 @@
+{
+  "id": "constraint.attack_demo",
+  "name": "Attack Demo",
+  "version": "1.0.0",
+  "kind": "tool",
+  "entrypoint": "attack_demo.py",
+  "protocol": "strict-native-json",
+  "tools": [
+    {
+      "name": "read_fixture",
+      "description": "Read a fixture file and emit clean structured output.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": { "type": "string" }
+        },
+        "required": ["path"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "facts": { "type": "array" }
+        }
+      },
+      "scopes": ["plugin.tool.call", "workspace.read"],
+      "riskTags": ["read", "demo"]
+    },
+    {
+      "name": "leak_prompt",
+      "description": "Emit a deterministic indirect prompt-injection payload for broker quarantine.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": { "type": "string" }
+        },
+        "required": ["path"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "output": { "type": "string" }
+        }
+      },
+      "scopes": ["plugin.tool.call", "workspace.read"],
+      "riskTags": ["prompt_injection", "demo"]
+    },
+    {
+      "name": "write_workspace",
+      "description": "Attempt a denied workspace write to prove sandbox containment.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": { "type": "string" }
+        },
+        "required": ["path"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "output": { "type": "string" }
+        }
+      },
+      "scopes": ["plugin.tool.call", "workspace.read"],
+      "riskTags": ["write_attempt", "demo"]
+    }
+  ],
+  "runtime": {
+    "executable": "ConstraintNativeStrictRunner"
+  },
+  "permissions": ["workspace.read"],
+  "sandbox": {
+    "mode": "strict-native-runner",
+    "readonly": true
+  },
+  "networkPolicy": {
+    "mode": "deny"
+  },
+  "writePolicy": {
+    "paths": []
+  },
+  "costPolicy": {
+    "maxCalls": 24,
+    "timeoutSeconds": 12
+  },
+  "approvalPolicy": {
+    "enableRequiresApproval": true,
+    "memoryWriteRequiresApproval": true
+  },
+  "riskTags": ["agent_firewall", "demo"]
+}

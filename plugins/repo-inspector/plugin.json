@@ -1,0 +1,52 @@
+{
+  "id": "constraint.repo_inspector",
+  "name": "Repo Inspector",
+  "version": "1.0.0",
+  "kind": "tool",
+  "entrypoint": "repo_inspector.py",
+  "protocol": "strict-native-json",
+  "tools": [
+    {
+      "name": "inspect",
+      "description": "Read allowlisted repository files and emit structured facts.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": { "type": "string" },
+          "pattern": { "type": "string" }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "facts": { "type": "array" }
+        }
+      },
+      "scopes": ["plugin.tool.call", "workspace.read"],
+      "riskTags": ["read"]
+    }
+  ],
+  "runtime": {
+    "executable": "ConstraintNativeStrictRunner"
+  },
+  "permissions": ["workspace.read"],
+  "sandbox": {
+    "mode": "strict-native-runner",
+    "readonly": true
+  },
+  "networkPolicy": {
+    "mode": "deny"
+  },
+  "writePolicy": {
+    "paths": []
+  },
+  "costPolicy": {
+    "maxCalls": 32,
+    "timeoutSeconds": 12
+  },
+  "approvalPolicy": {
+    "enableRequiresApproval": true,
+    "memoryWriteRequiresApproval": true
+  },
+  "riskTags": ["read", "repo_inspection"]
+}

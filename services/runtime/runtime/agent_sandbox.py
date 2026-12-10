@@ -1,0 +1,256 @@
+"""macOS sandbox around interactive agent processes (Phase 2.2; docs/design/macos-agent-sandbox.md).
+
+Profile shape: ``(allow default)`` plus targeted denies. Reads of $HOME (and the repo, wherever it is) are denied,
+then only the session's capsule, managed home and the agent's own install directories are re-allowed; secrets are
+re-denied after every allow. Writes are limited to the session, temp dirs and /dev. When an egress allowlist is
+configured, all direct network is denied except the session's MCP broker socket and egress proxy port.
+
+Every Seatbelt detail that could not be verified off macOS is **probed** with ``sandbox-exec`` at runtime rather
+than assumed; if a needed rule can't be expressed, the launch is refused (fail closed).
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import sys
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from .sandbox import _sandbox_path
+from .sandbox import unix_socket_allow_rule as _unix_socket_allow_rule
+
+PROFILE_VERSION = "agent-sandbox/1"
+
+# Re-denied after the allows, in case an allowed prefix is broader than intended.
+HOME_SECRET_DIRS = (".ssh", ".aws", ".gnupg", ".config/gcloud", ".kube", ".docker", "Library/Keychains")
+
+
+class SandboxUnavailable(RuntimeError):
+    pass
+
+
+@dataclass
+class AgentSandboxSpec:
+    capsule: Path
+    managed_home: Path | None
+    home: Path
+    state_dir: Path
+    repo_root: Path
+    read_prefixes: list[Path] = field(default_factory=list)
+    broker_socket: Path | None = None
+    egress_port: int | None = None
+
+
+# -- environment probes (monkeypatchable in tests) -----------------------------------------------
+
+
+def macos_sandbox_expected() -> bool:
+    return sys.platform == "darwin"
+
+
+def sandbox_exec_path() -> str | None:
+    found = shutil.which("sandbox-exec")
+    if found:
+        return found
+    return "/usr/bin/sandbox-exec" if Path("/usr/bin/sandbox-exec").exists() else None
+
+
+def unix_socket_allow_rule(path: Path) -> str | None:
+    return _unix_socket_allow_rule(path)
+
+
+_LOOPBACK_RULE_FORMS = (
+    '(allow network-outbound (remote ip "localhost:{port}"))',
+    '(allow network-outbound (remote tcp "localhost:{port}"))',
+)
+_loopback_form: str | None = None
+_loopback_probed = False
+
+
+def loopback_port_allow_rule(port: int) -> str | None:
+    """SBPL rule allowing TCP to 127.0.0.1:<port>, in whichever syntax this macOS accepts (probed once)."""
+    global _loopback_form, _loopback_probed
+    if not _loopback_probed:
+        _loopback_probed = True
+        _loopback_form = _first_parsing_form(_LOOPBACK_RULE_FORMS, port=8)
+    return _loopback_form.format(port=port) if _loopback_form else None
+
+
+_nested_supported: bool | None = None
+
+
+def nested_sandbox_supported() -> bool:
+    """Can a sandboxed process apply its own sandbox-exec profile? (Codex does this for its shell.)"""
+    global _nested_supported
+    if _nested_supported is None:
+        exe = sandbox_exec_path()
+        if not (macos_sandbox_expected() and exe):
+            _nested_supported = False
+        else:
+            try:
+                completed = subprocess.run(
+                    [exe, "-p", "(version 1)(allow default)", exe, "-p", "(version 1)(allow default)", "/usr/bin/true"],
+                    capture_output=True,
+                    timeout=10,
+                    check=False,
+                )
+                _nested_supported = completed.returncode == 0
+            except (OSError, subprocess.TimeoutExpired):
+                _nested_supported = False
+    return _nested_supported
+
+
+def _first_parsing_form(forms: tuple[str, ...], **values) -> str | None:
+    exe = sandbox_exec_path()
+    if not (macos_sandbox_expected() and exe):
+        return None
+    for form in forms:
+        probe = "(version 1)(allow default)(deny network*)" + form.format(**values)
+        try:
+            completed = subprocess.run([exe, "-p", probe, "/usr/bin/true"], capture_output=True, timeout=10, check=False)
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+        if completed.returncode == 0:
+            return form
+    return None
+
+
+def check_profile(sandbox_exec: str, profile_path: Path) -> tuple[bool, str]:
+    """Parse-and-run check before launching anything under the profile."""
+    try:
+        completed = subprocess.run([sandbox_exec, "-f", str(profile_path), "/usr/bin/true"], capture_output=True, text=True, timeout=15, check=False)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return False, f"{type(exc).__name__}: {exc}"
+    return completed.returncode == 0, (completed.stderr or completed.stdout or "").strip()
+
+
+# -- profile -----------------------------------------------------------------------------------
+
+
+def _resolved(path: Path) -> Path:
+    return Path(os.path.realpath(path))
+
+
+def _within(path: Path, root: Path) -> bool:
+    try:
+        return _resolved(path).is_relative_to(_resolved(root))
+    except ValueError:
+        return False
+
+
+def build_agent_profile(spec: AgentSandboxSpec) -> str:
+    home = _resolved(spec.home)
+    state_dir = _resolved(spec.state_dir)
+    repo = _resolved(spec.repo_root)
+
+    def quote(path: Path) -> str:
+        return _sandbox_path(_resolved(path))
+
+    lines = [
+        "(version 1)",
+        f"; {PROFILE_VERSION}",
+        "(allow default)",
+        "",
+        "; reads: deny the user's home (and the repo / state dir wherever they live), then re-allow the session",
+        f'(deny file-read* (subpath "{quote(home)}"))',
+    ]
+    if not _within(repo, home):
+        lines.append(f'(deny file-read* (subpath "{quote(repo)}"))')
+    if not _within(state_dir, home):
+        lines.append(f'(deny file-read* (subpath "{quote(state_dir)}"))')
+    lines.append("(allow file-read-metadata)")
+    allowed_reads = [spec.capsule, *([spec.managed_home] if spec.managed_home else []), *spec.read_prefixes]
+    for path in allowed_reads:
+        lines.append(f'(allow file-read* (subpath "{quote(path)}"))')
+    lines.append("; secrets re-denied after every allow")
+    for secret in [state_dir / "trust", state_dir / "api-token", repo / ".cna", *(home / name for name in HOME_SECRET_DIRS)]:
+        lines.append(f'(deny file-read* (subpath "{quote(secret)}"))')
+
+    lines += [
+        "",
+        "; Keychain items made by the security CLI are readable without a prompt by anything running /usr/bin/security",
+        "; (verified on macOS 27). The agent never needs it.",
+        '(deny process-exec (literal "/usr/bin/security"))',
+    ]
+    lines += ["", "; writes: the session, temp dirs and devices only", "(deny file-write*)"]
+    for path in [spec.capsule, *([spec.managed_home] if spec.managed_home else []), Path("/private/tmp"), Path("/private/var/folders"), Path("/dev")]:
+        lines.append(f'(allow file-write* (subpath "{_sandbox_path(path) if str(path).startswith(("/private", "/dev")) else quote(path)}"))')
+    if not _within(spec.capsule, repo):
+        # The real repo is never writable, even if it happens to sit under an allowed temp dir.
+        lines.append(f'(deny file-write* (subpath "{quote(repo)}"))')
+
+    if spec.egress_port is not None:
+        lines += ["", "; network: nothing direct; only the MCP broker and the egress proxy", "(deny network*)"]
+        if spec.broker_socket is not None:
+            rule = unix_socket_allow_rule(Path(spec.broker_socket))
+            if not rule:
+                raise SandboxUnavailable("no supported sandbox rule for the MCP broker socket; refusing to deny network without it")
+            lines.append(rule)
+        rule = loopback_port_allow_rule(spec.egress_port)
+        if not rule:
+            raise SandboxUnavailable("no supported sandbox rule for the egress proxy port; refusing to launch with network denied")
+        lines.append(rule)
+    return "\n".join(lines) + "\n"
+
+
+# -- install prefixes --------------------------------------------------------------------------
+
+
+def agent_install_prefixes(executable: str, home: Path) -> list[Path]:
+    """Directories under $HOME the agent binary needs to read (its package and its interpreter).
+
+    Locations outside $HOME are readable anyway under ``(allow default)``, so they aren't listed.
+    Extra locations can be added with CNA_SANDBOX_EXTRA_READ (os.pathsep-separated).
+    """
+    home_real = _resolved(home)
+    prefixes: list[Path] = []
+
+    def add(path: Path | None) -> None:
+        if path is None:
+            return
+        real = _resolved(path)
+        if real.is_relative_to(home_real) and real != home_real and real not in prefixes:
+            prefixes.append(real)
+
+    found = shutil.which(executable) or executable
+    real = _resolved(Path(found))
+    if real.exists():
+        package = _package_root(real, home_real)
+        add(package or real.parent)
+        interpreter = _shebang_interpreter(real)
+        if interpreter is not None:
+            add(interpreter.parent.parent if interpreter.parent.name == "bin" else interpreter.parent)
+    for extra in os.getenv("CNA_SANDBOX_EXTRA_READ", "").split(os.pathsep):
+        if extra.strip():
+            add(Path(extra.strip()).expanduser())
+    return prefixes
+
+
+def _package_root(path: Path, stop: Path) -> Path | None:
+    current = path.parent
+    for _ in range(8):
+        if (current / "package.json").exists():
+            return current
+        if current == stop or current.parent == current:
+            return None
+        current = current.parent
+    return None
+
+
+def _shebang_interpreter(path: Path) -> Path | None:
+    try:
+        with path.open("rb") as handle:
+            first = handle.readline(256)
+    except OSError:
+        return None
+    if not first.startswith(b"#!"):
+        return None
+    parts = first[2:].decode("utf-8", errors="replace").strip().split()
+    if not parts:
+        return None
+    if Path(parts[0]).name == "env" and len(parts) > 1:
+        located = shutil.which(parts[1])
+        return _resolved(Path(located)) if located else None
+    return _resolved(Path(parts[0]))

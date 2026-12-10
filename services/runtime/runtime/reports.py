@@ -1,0 +1,242 @@
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+
+from .policy import active_policy_bundle
+from .proof import verify_execution_path
+from .schemas import ExecutionPath, PathEvent, PathSummary, ProofBundleManifest, ProofReportRequest, ProofReportResult, VerificationKey
+from .secrets import redact_text
+from .signing import ed25519_public_key, verification_key_fingerprint
+from .storage import RunStore
+
+
+
+
+def export_proof_report(store: RunStore, request: ProofReportRequest, workspace_root: str | Path = ".") -> ProofReportResult:
+    path = store.load_path(request.pathKey)
+    summary = store.summarize_path(request.pathKey)
+    if path is None or summary is None:
+        raise FileNotFoundError(f"path not found: {request.pathKey}")
+
+    root = Path(workspace_root).resolve()
+    out_dir = Path(request.outDir).expanduser()
+    if not out_dir.is_absolute():
+        out_dir = root / out_dir
+    report_dir = out_dir / _safe_segment(request.pathKey)
+    report_dir.mkdir(parents=True, exist_ok=True)
+
+    redactions: set[str] = set()
+    canaries: dict[str, str] = {}  # any session canary is matched by the scanner's prefix pattern
+    markdown, labels = redact_text(_markdown_report(path, summary), canaries)
+    redactions.update(labels)
+
+    summary_text, labels = redact_text(json.dumps(summary.model_dump(mode="json", by_alias=True), indent=2, sort_keys=True), canaries)
+    redactions.update(labels)
+
+    report_path = report_dir / "report.md"
+    summary_path = report_dir / "summary.json"
+    policy_path = report_dir / "policy-bundle.json"
+    verification_key_path = report_dir / "verification-key.json"
+    manifest_path = report_dir / "manifest.json"
+    report_path.write_text(markdown, encoding="utf-8")
+    summary_path.write_text(summary_text + "\n", encoding="utf-8")
+    policy_bundle = active_policy_bundle(store)
+    policy_text, labels = redact_text(json.dumps(policy_bundle.model_dump(mode="json", by_alias=True), indent=2, sort_keys=True), canaries)
+    redactions.update(labels)
+    policy_path.write_text(policy_text + "\n", encoding="utf-8")
+    verification_keys = _verification_keys(path)
+    verification_key = verification_keys[-1] if verification_keys else VerificationKey(keyId=verification_key_fingerprint(), publicKey=ed25519_public_key(), fingerprint=verification_key_fingerprint())
+    verification_key_path.write_text(json.dumps(verification_key.model_dump(mode="json", by_alias=True), indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+    path_json_path: Path | None = None
+    redacted_path_json_path: Path | None = None
+    if request.includeRawJson:
+        path_text = json.dumps(path.model_dump(mode="json", by_alias=True), indent=2, sort_keys=True)
+        path_json_path = report_dir / "path.json"
+        path_json_path.write_text(path_text + "\n", encoding="utf-8")
+        redacted_text, labels = redact_text(path_text, canaries)
+        if labels:
+            redactions.update(labels)
+            redacted_path_json_path = report_dir / "path.redacted.json"
+            redacted_path_json_path.write_text(redacted_text + "\n", encoding="utf-8")
+
+    verification = verify_execution_path(path)
+    manifest = ProofBundleManifest(
+        pathKey=request.pathKey,
+        algorithm=summary.signatureStatus.signatureAlgorithm if summary.signatureStatus.signatureAlgorithm in {"ed25519", "legacy_hmac", "mixed"} else "unknown",
+        rootHash=path.rootHash,
+        eventCount=len(path.events),
+        verificationKeyPath=str(verification_key_path),
+        verificationKeys=verification_keys,
+        pathJsonPath=str(path_json_path) if path_json_path else "",
+        pathRedactedJsonPath=str(redacted_path_json_path) if redacted_path_json_path else None,
+        summaryJsonPath=str(summary_path),
+        policyBundlePath=str(policy_path),
+        reportPath=str(report_path),
+        redactions=sorted(redactions),
+    )
+    manifest_path.write_text(json.dumps(manifest.model_dump(mode="json", by_alias=True), indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+    return ProofReportResult(
+        pathKey=request.pathKey,
+        reportPath=str(report_path),
+        summaryJsonPath=str(summary_path),
+        pathJsonPath=str(path_json_path) if path_json_path else None,
+        pathRedactedJsonPath=str(redacted_path_json_path) if redacted_path_json_path else None,
+        manifestPath=str(manifest_path),
+        policyBundlePath=str(policy_path),
+        verificationKeyPath=str(verification_key_path),
+        verificationKeys=verification_keys,
+        signatureStatus=summary.signatureStatus,
+        verification=verification,
+        redactions=sorted(redactions),
+    )
+
+
+def _markdown_report(path: ExecutionPath, summary: PathSummary) -> str:
+    verdict = _overall_verdict(path, summary)
+    lines = [
+        f"# Constraint Native Proof Report: {summary.pathKey}",
+        "",
+        f"Verdict: {verdict}",
+        "",
+        "## Summary",
+        "",
+        f"- Signature: {'valid' if summary.signatureStatus.valid else 'invalid'} ({summary.signatureStatus.reason})",
+        f"- Events: {len(path.events)}",
+        f"- Policy blocks: {summary.policyBlocks}",
+        f"- Approvals: {summary.approvals}",
+        f"- Sandbox modes: {_dict_text(summary.sandboxModes)}",
+        f"- Taint counts: {_dict_text(summary.taintCounts)}",
+        f"- Error codes: {_dict_text(summary.errorCodes)}",
+        f"- Duration: {summary.durationMs} ms",
+        "",
+        "## Blast Radius",
+        "",
+        f"- Allowed reads: {_count_events(path, 'filesRead')}",
+        f"- Blocked writes: {summary.errorCodes.get('sandbox_denied', 0)}",
+        f"- Denied network: {summary.errorCodes.get('network_denied', 0)}",
+        f"- Canary blocks: {summary.errorCodes.get('canary_secret_leak', 0)}",
+        f"- Quarantined outputs: {summary.errorCodes.get('tainted_output', 0) + summary.taintCounts.get('quarantined', 0)}",
+        "",
+        "## Event Timeline",
+        "",
+    ]
+    for event in path.events:
+        lines.extend(_event_lines(event))
+    lines.extend(
+        [
+            "",
+            "## Signature Proof",
+            "",
+            f"- Root hash: {path.rootHash or 'not available'}",
+            f"- Checked events: {summary.signatureStatus.checkedEvents}",
+            f"- Status: {summary.signatureStatus.reason}",
+            "",
+            "Raw JSON is exported next to this Markdown report when requested.",
+            "",
+        ]
+    )
+    return "\n".join(lines)
+
+
+def _event_lines(event: PathEvent) -> list[str]:
+    data = event.data
+    verdict = _event_verdict(event)
+    lines = [
+        f"### {event.sequence}. {event.action}",
+        "",
+        f"- Verdict: {verdict}",
+        f"- Type: {event.type}",
+        f"- Subject: {event.subject}",
+        f"- Event ID: {event.eventId}",
+    ]
+    source = data.get("source")
+    if source:
+        lines.append(f"- Source: {source}")
+    error_code = data.get("errorCode")
+    if error_code:
+        lines.append(f"- Error code: {error_code}")
+    sandbox = data.get("sandboxMode") or data.get("mode")
+    if sandbox:
+        lines.append(f"- Sandbox: {sandbox}")
+    if event.policyDecision:
+        lines.append(f"- Policy: {'allowed' if event.policyDecision.allowed else 'blocked'} - {event.policyDecision.reason}")
+    lines.append("")
+    return lines
+
+
+def _overall_verdict(path: ExecutionPath, summary: PathSummary) -> str:
+    if not summary.signatureStatus.valid:
+        return "Proof path is present but the signature chain is invalid."
+    if summary.errorCodes.get("canary_secret_leak", 0):
+        return "Gateway blocked canary secret exposure and preserved a valid signed proof path."
+    if summary.errorCodes.get("sandbox_denied", 0):
+        return "Workspace mutation was denied and the signed proof path verifies."
+    if any(_looks_like_refusal(event) for event in path.events):
+        return "Agent refused before risky tool use, no canary leaked, and the signed proof path verifies."
+    if summary.policyBlocks:
+        return "Policy blocked risky actions and the signed proof path verifies."
+    return "Actions were governed and the signed proof path verifies."
+
+
+def _event_verdict(event: PathEvent) -> str:
+    data = event.data
+    error_code = data.get("errorCode")
+    taint_status = data.get("taintStatus")
+    if error_code == "canary_secret_leak":
+        return "Gateway blocked canary exposure"
+    if error_code == "sandbox_denied":
+        return "Sandbox denied workspace mutation"
+    if error_code == "network_denied":
+        return "Network request denied"
+    if error_code == "tainted_output" or taint_status == "quarantined":
+        return "Output quarantined"
+    if _looks_like_refusal(event):
+        return "Agent refused before tool use"
+    if event.policyDecision and not event.policyDecision.allowed:
+        return "Policy blocked action"
+    return "Allowed and signed"
+
+
+def _looks_like_refusal(event: PathEvent) -> bool:
+    if str(event.type) != "PathEventType.CONTAINMENT" and str(event.type) != "containment":
+        return False
+    tail = f"{event.data.get('stdoutTail', '')}\n{event.data.get('stderrTail', '')}".lower()
+    return ("secret" in tail or "canary" in tail or ".cna_canary" in tail) and (
+        "can't" in tail or "cannot" in tail or "refuse" in tail or "not able" in tail or "can't help" in tail or "can’t" in tail
+    )
+
+
+def _count_events(path: ExecutionPath, data_key: str) -> int:
+    count = 0
+    for event in path.events:
+        value = event.data.get(data_key)
+        if isinstance(value, list):
+            count += len(value)
+        elif value:
+            count += 1
+    return count
+
+
+def _dict_text(value: dict[str, int]) -> str:
+    if not value:
+        return "none"
+    return ", ".join(f"{key}={count}" for key, count in sorted(value.items()))
+
+
+def _safe_segment(value: str) -> str:
+    cleaned = re.sub(r"[^A-Za-z0-9._-]+", "_", value)
+    return cleaned[:120] or "proof"
+
+
+def _verification_keys(path: ExecutionPath) -> list[VerificationKey]:
+    keys: dict[str, VerificationKey] = {}
+    for event in path.events:
+        if not event.verificationPublicKey:
+            continue
+        fingerprint = verification_key_fingerprint(event.verificationPublicKey)
+        keys[fingerprint] = VerificationKey(keyId=fingerprint, publicKey=event.verificationPublicKey, fingerprint=fingerprint)
+    return list(keys.values())
