@@ -41,11 +41,12 @@ Usage:
   constraint-native <runtime-cli-args>
 
 Launch opens an interactive protected agent session behind the Constraint Native firewall.
+Runtime commands (doctor, verify, gauntlet, policy, trust, ...): constraint-native <command> --help
 OpenClaw requires a registered launch command first: constraint-native agents register openclaw --executable /path/to/openclaw
 EOF
 }
 
-if [ "$#" -eq 0 ]; then
+if [ "$#" -eq 0 ] || [ "$1" = "-h" ] || [ "$1" = "--help" ] || [ "$1" = "help" ]; then
   usage
   exit 0
 fi

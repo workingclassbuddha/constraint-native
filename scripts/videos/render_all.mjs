@@ -22,5 +22,7 @@ for (const name of names) {
   if (name === "explainer") {
     const { addSoundtrack } = await import("./add_soundtrack.mjs");
     addSoundtrack(out);
+    const { renderPoster } = await import("./poster.mjs");
+    renderPoster();
   }
 }

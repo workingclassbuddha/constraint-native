@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security vulnerability (private)
+    url: https://github.com/workingclassbuddha/constraint-native/security/advisories/new
+    about: Please report vulnerabilities privately, not in a public issue. See SECURITY.md.
+  - name: Known limitations
+    url: https://github.com/workingclassbuddha/constraint-native/blob/main/docs/known-limitations.md
+    about: Check whether what you found is already a documented limitation.

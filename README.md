@@ -25,6 +25,8 @@ constraint-native launch claude
 
 **Videos**
 
+<a href="docs/assets/videos/constraint-native-explainer.mp4"><img src="docs/assets/videos/explainer-poster.png" width="640" alt="Watch: what it does, in 60 seconds"></a>
+
 - [What it does, in 60 seconds](docs/assets/videos/constraint-native-explainer.mp4)
 - [Red-team scorecard: 34 attacks on macOS](docs/assets/videos/redteam-scorecard.mp4)
 - [Tamper with a proof, watch verification fail](docs/assets/videos/proof-tamper.mp4)

@@ -1,0 +1,26 @@
+name: New attack
+description: An attack a compromised agent could try that the red-team suite doesn't cover.
+labels: [red-team]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        If the attack works against a current release and could hurt users, report it privately instead
+        (Security → Report a vulnerability). Use this form for ideas, near misses and attacks against documented gaps.
+  - type: textarea
+    id: attack
+    attributes:
+      label: The attack
+      description: What the agent does, step by step.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What should happen
+      description: Blocked and recorded, blocked by the OS, or a known gap? Which layer should catch it?
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Sandbox mode
+      options: ["macos-sandbox", "policy-only (Linux)", "Not sure"]
