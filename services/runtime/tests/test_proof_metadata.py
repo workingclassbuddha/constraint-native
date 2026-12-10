@@ -1,9 +1,9 @@
-"""A proof's top-level metadata either matches its signed events or is named as unsigned.
+"""A proof's top-level metadata either matches its signed events or is covered by its seal.
 
 Found by the property test for single-byte tampering: path.json's pathId, runId, status,
 startedAt and completedAt were covered by no signature, so editing them left the proof "valid". runId and
-pathId can be derived from the signed events and are now checked; status and the timestamps come from the run
-record, so the result says plainly that they aren't signed.
+pathId can be derived from the signed events and are checked against them. Status and the timestamps come from
+the run record: an exported proof's signed seal covers them, and an unsealed path names them as unsigned.
 """
 
 from __future__ import annotations
@@ -46,10 +46,22 @@ def _edit(bundle: Path, tmp_path: Path, **changes) -> Path:
     return copy
 
 
-def test_an_untouched_proof_is_valid_and_names_its_unsigned_fields(store: RunStore, tmp_path: Path):
+def test_an_untouched_exported_proof_is_complete_with_nothing_unsigned(store: RunStore, tmp_path: Path):
     result = verify_proof_file(_bundle(store, tmp_path))
 
     assert result.valid
+    assert result.complete
+    assert result.unsignedFields == []
+
+
+def test_an_unsealed_path_names_its_unsigned_fields(store: RunStore):
+    path = store.load_path("meta_run")
+    assert path is not None and path.seal is None
+
+    result = verify_execution_path(path)
+
+    assert result.valid
+    assert not result.complete
     assert result.unsignedFields == UNSIGNED
     assert "not signed" in result.reason
 
@@ -72,8 +84,10 @@ def test_events_from_another_run_cannot_be_presented_as_this_one(store: RunStore
     assert "meta_run" in result.reason
 
 
-def test_unsigned_fields_stay_editable_but_the_result_says_so(store: RunStore, tmp_path: Path):
-    result = verify_proof_file(_edit(_bundle(store, tmp_path), tmp_path, status="FAILED"))
+@pytest.mark.parametrize("field, value", [("status", "FAILED"), ("completedAt", "2030-01-01T00:00:00Z")])
+def test_editing_run_status_or_timestamps_of_a_sealed_proof_is_rejected(store: RunStore, tmp_path: Path, field: str, value: str):
+    result = verify_proof_file(_edit(_bundle(store, tmp_path), tmp_path, **{field: value}))
 
-    assert result.valid  # documented limit: status comes from the run record, not the signed chain
-    assert "status" in result.unsignedFields
+    assert not result.valid
+    assert result.tampered
+    assert "seal" in result.reason

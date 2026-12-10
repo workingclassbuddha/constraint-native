@@ -543,6 +543,19 @@ class RunStore:
         if not events:
             return None
         root_hash = sha256_json([event.signature for event in events])
+        # An agent session's path takes its status and times from the session, so a proof exported while the
+        # session is still running says RUNNING (the seal signs these fields) instead of claiming COMPLETED.
+        session = self.load_agent_session_by_path(path_key)
+        if session is not None:
+            return ExecutionPath(
+                pathId=f"path_{path_key}",
+                runId=path_key,
+                status=session.status,
+                events=events,
+                rootHash=root_hash,
+                startedAt=session.startedAt,
+                completedAt=session.completedAt,
+            )
         return ExecutionPath(
             pathId=f"path_{path_key}",
             runId=path_key,
@@ -891,6 +904,13 @@ class RunStore:
     def load_agent_session(self, session_id: str) -> AgentSession | None:
         with self._lock, self._connect() as connection:
             row = connection.execute("SELECT payload FROM agent_sessions WHERE session_id = ?", (session_id,)).fetchone()
+        return AgentSession.model_validate_json(row["payload"]) if row else None
+
+    def load_agent_session_by_path(self, path_key: str) -> AgentSession | None:
+        with self._lock, self._connect() as connection:
+            row = connection.execute(
+                "SELECT payload FROM agent_sessions WHERE path_key = ? ORDER BY updated_at DESC LIMIT 1", (path_key,)
+            ).fetchone()
         return AgentSession.model_validate_json(row["payload"]) if row else None
 
     def list_agent_sessions(self, agent_id: str | None = None) -> list[AgentSession]:

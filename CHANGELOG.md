@@ -2,6 +2,21 @@
 
 All notable changes are listed here. The project is alpha: expect breaking changes between minor versions.
 
+## Unreleased
+
+### Security
+
+- **Proofs can show they are complete.** In 0.1.0 a proof's events could be cut off the end: dropping the last
+  events and recomputing the unsigned root hashes left a valid, key-pinned chain. Each export now signs a seal over
+  the event count, root hash, last signature, run status and timestamps. `verify proof` rejects a proof file without
+  a seal and reports `complete: true` for a sealed one. Proofs exported by 0.1.0 have no seal and must be
+  re-exported. Thanks to an independent review for the report.
+- An agent session's proof now takes its status and times from the session, so a proof exported mid-session says
+  `RUNNING` instead of `COMPLETED`.
+- Dependencies: `cryptography` 50 or later (fixes known vulnerabilities in 46.x); web tooling moved to vite 8 and
+  vitest 5 (`npm audit` reports none). The CI audit job now fails on known vulnerabilities in the runtime's Python
+  dependencies and high or critical ones in production npm dependencies.
+
 ## 0.1.0 (alpha), 2026-12-10
 
 First public release.

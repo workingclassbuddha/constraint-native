@@ -80,9 +80,9 @@ jobs:
       - run: npm run runtime:redteam
 
   audit:
-    # Dependency audits are report-only for now: findings show in the log without failing the build.
+    # Fails on known vulnerabilities in what ships (the runtime's Python dependencies, the web UI's production
+    # npm dependencies). Dev and build tooling is reported in the log without failing the build.
     runs-on: ubuntu-latest
-    continue-on-error: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -95,10 +95,11 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: npm audit (report only)
-        run: npm audit --audit-level=high || true
-      - name: pip-audit (report only)
+      - name: npm audit, production dependencies (fails on high or critical)
+        run: npm audit --omit=dev --audit-level=high
+      - name: npm audit, all dependencies (report only)
+        run: npm audit || true
+      - name: pip-audit, runtime dependencies (fails on any known vulnerability)
         run: |
           python -m pip install pip-audit
-          python -m pip install -e "services/runtime"
-          pip-audit --local || true
+          pip-audit services/runtime

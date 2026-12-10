@@ -130,6 +130,9 @@ struct ProofVerificationResult: Decodable {
   let trustedKeyFingerprints: [String]?
   let signerKeyFingerprints: [String]?
   let unsignedFields: [String]?
+  /// True only when a signed seal shows no events were removed from the end. Optional so older runtimes decode.
+  let complete: Bool?
+  let sealedAt: String?
 }
 
 struct SetupCheck: Identifiable, Decodable {

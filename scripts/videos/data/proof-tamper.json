@@ -1,5 +1,5 @@
 {
- "source": "cna verify proof, real output from a fixture session (paths shortened)",
+ "source": "cna verify proof, real output from an 11-event fixture path in the sealed proof format (paths shortened)",
  "pathKey": "agent_session_8bf16249cdb8",
  "event": {
   "sequence": 9,
@@ -18,14 +18,15 @@
  "verifyOk": {
   "valid": true,
   "checkedEvents": 11,
-  "reason": "signature chain valid against pinned keys; run status and timestamps are not signed",
+  "reason": "signature chain and seal valid against pinned keys; the record is complete as of its seal",
   "signatureAlgorithm": "ed25519",
   "publicVerifiable": true,
   "tampered": false,
   "keyPinned": true,
   "trustedKeyFingerprints": [
-   "ee7abc361be580f4"
-  ]
+   "4b91043cde165c96"
+  ],
+  "complete": true
  },
  "verifyTampered": {
   "valid": false,
@@ -36,7 +37,8 @@
   "tampered": true,
   "keyPinned": false,
   "trustedKeyFingerprints": [
-   "ee7abc361be580f4"
-  ]
+   "4b91043cde165c96"
+  ],
+  "complete": false
  }
 }

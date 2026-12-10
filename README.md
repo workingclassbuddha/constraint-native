@@ -218,9 +218,9 @@ The exported bundle verifies offline; it does not require access to the private 
 - On the machine that produced it, `verify proof` trusts the local keyring (the current key plus keys retired by `trust rotate`).
 - Anyone else pins the producer's key, obtained out of band, with `--fingerprint <fingerprint>` (at least 16 hex characters), `--key <publicKey>` or `--key-file verification-key.json`.
 
-A bundle re-signed with any other key, a chain that switches to an unpinned key, or a bundle missing its `rootHash` fails with `valid: false`. The result's `keyPinned` field says whether every event was checked against a pinned key.
+A bundle re-signed with any other key, a chain that switches to an unpinned key, a bundle missing its `rootHash` or its seal, or one with events removed from the end fails with `valid: false`. The result's `keyPinned` field says whether every event was checked against a pinned key, and `complete` says whether the seal vouches that nothing is missing.
 
-What a valid result covers: every recorded event, in order, plus the run ID, path ID and `rootHash`, which are checked against those events. The run's status and its start and end times in `path.json` come from the run record and are **not** signed; the result lists them in `unsignedFields`, so don't rely on them from a bundle you didn't produce.
+What a valid result covers: every recorded event, in order, plus the run ID, path ID and `rootHash`, which are checked against those events. Each export also signs a seal over the event count, root hash, last signature, run status and start and end times, so removing events from the end, or editing the status or times, is detected. The seal records the path as it stood at export: a proof exported mid-session says `RUNNING`, and the seal can't stop the holder of the signing key from exporting less or re-signing.
 
 ## Attack Plugin Demo
 

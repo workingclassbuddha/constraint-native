@@ -239,7 +239,6 @@ def test_any_single_byte_change_to_the_event_chain_is_rejected(proof_bundle: Pat
     index = int(position * len(original))
     assume(original[index] != replacement)
     tampered_bytes = original[:index] + bytes([replacement]) + original[index + 1 :]
-    from runtime.proof import UNSIGNED_PATH_FIELDS
     from runtime.schemas import ExecutionPath
 
     try:
@@ -260,10 +259,7 @@ def test_any_single_byte_change_to_the_event_chain_is_rejected(proof_bundle: Pat
             result = verify_proof_file(copy)
         except Exception:
             return  # rejected by raising
-        if changed <= set(UNSIGNED_PATH_FIELDS):
-            # Documented limit: these come from the run record. The result must say they aren't signed.
-            assert changed <= set(result.unsignedFields)
-        else:
-            assert not result.valid, f"byte {index} -> {chr(replacement)!r} changed {sorted(changed)} and still verified"
+        # Exported proofs are sealed, so every field is signed: any change that still parses must be rejected.
+        assert not result.valid, f"byte {index} -> {chr(replacement)!r} changed {sorted(changed)} and still verified"
     finally:
         shutil.rmtree(workdir, ignore_errors=True)

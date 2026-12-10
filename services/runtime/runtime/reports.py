@@ -5,7 +5,7 @@ import re
 from pathlib import Path
 
 from .policy import active_policy_bundle
-from .proof import verify_execution_path
+from .proof import seal_execution_path, verify_execution_path
 from .schemas import ExecutionPath, PathEvent, PathSummary, ProofBundleManifest, ProofReportRequest, ProofReportResult, VerificationKey
 from .secrets import redact_text
 from .signing import ed25519_public_key, verification_key_fingerprint
@@ -19,6 +19,8 @@ def export_proof_report(store: RunStore, request: ProofReportRequest, workspace_
     summary = store.summarize_path(request.pathKey)
     if path is None or summary is None:
         raise FileNotFoundError(f"path not found: {request.pathKey}")
+    # Sign what the path holds now, so the exported proof can show it is complete (see PathSeal).
+    path = seal_execution_path(path)
 
     root = Path(workspace_root).resolve()
     out_dir = Path(request.outDir).expanduser()

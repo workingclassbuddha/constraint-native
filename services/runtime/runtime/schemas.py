@@ -351,6 +351,29 @@ class PathEvent(APIModel):
     timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
 
+class PathSeal(APIModel):
+    """Signed statement, made when a proof is exported, of exactly what the path held at that moment.
+
+    The event chain alone can't show that nothing was cut off the end: a holder of the proof could drop the last
+    events and recompute the (unsigned) root hash. The seal signs the event count, root hash and last signature,
+    plus the run status and timestamps the events don't cover, so truncation and status edits are detected.
+    """
+
+    version: int = 1
+    runId: str
+    pathId: str
+    eventCount: int = Field(ge=0)
+    rootHash: str | None = None
+    lastSignature: str | None = None
+    status: AgentStatus
+    startedAt: datetime
+    completedAt: datetime | None = None
+    sealedAt: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    keyFingerprint: str
+    verificationPublicKey: str
+    signature: str = ""
+
+
 class ExecutionPath(APIModel):
     pathId: str
     runId: str
@@ -359,6 +382,7 @@ class ExecutionPath(APIModel):
     rootHash: str | None = None
     startedAt: datetime
     completedAt: datetime | None = None
+    seal: PathSeal | None = None
 
 
 class PathIndexItem(APIModel):
@@ -1142,6 +1166,10 @@ class ProofVerificationResult(APIModel):
     signerKeyFingerprints: list[str] = Field(default_factory=list)
     # Proof fields no signature covers (run status and timestamps); "valid" says nothing about these.
     unsignedFields: list[str] = Field(default_factory=list)
+    # True only when a signed seal vouches that no events were removed from the end and that status and
+    # timestamps are as recorded. A valid chain without a seal proves the events shown, not that they are all.
+    complete: bool = False
+    sealedAt: datetime | None = None
 
 
 class ProofVerificationRequest(APIModel):

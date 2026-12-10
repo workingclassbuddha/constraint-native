@@ -7,7 +7,10 @@ Trust model:
   fingerprint the verifier pinned with ``trusted_fingerprints``, or — when neither is given — the local
   trust store's keyring (current key plus keys retired by rotation).
 * A key change mid-chain is accepted only when the new key is trusted too (an announced rotation).
-* Exported bundles must carry a ``rootHash`` over the ordered signatures, so truncation is detected.
+* The chain alone can't show completeness: dropping the last events and recomputing the unsigned ``rootHash``
+  leaves a valid chain. Exported proofs therefore carry a signed seal (``PathSeal``) over the event count, root
+  hash, last signature, run status and timestamps. A proof file without a seal is rejected; a sealed one reports
+  ``complete=True``.
 """
 
 from __future__ import annotations
@@ -16,8 +19,16 @@ import json
 from pathlib import Path
 from typing import Any
 
-from .schemas import ExecutionPath, ProofVerificationResult
-from .signing import sha256_json, sha256_text, signature_algorithm, verification_key_fingerprint, verify_json_signature
+from .schemas import ExecutionPath, PathSeal, ProofVerificationResult
+from .signing import (
+    ed25519_public_key,
+    sha256_json,
+    sha256_text,
+    sign_json,
+    signature_algorithm,
+    verification_key_fingerprint,
+    verify_json_signature,
+)
 
 MIN_FINGERPRINT_HEX = 16
 
@@ -25,6 +36,54 @@ MIN_FINGERPRINT_HEX = 16
 # path.json fields no signature covers: they come from the run record, not the signed event chain. A "valid"
 # result vouches for the events (and runId/pathId, which are checked against them), not for these.
 UNSIGNED_PATH_FIELDS = ("status", "startedAt", "completedAt")
+
+
+def _root_hash(path: ExecutionPath) -> str | None:
+    return sha256_json([event.signature for event in path.events]) if path.events else None
+
+
+def seal_execution_path(path: ExecutionPath) -> ExecutionPath:
+    """Return ``path`` with a seal signed by the local trust key over what it holds right now."""
+    public_key = ed25519_public_key()
+    seal = PathSeal(
+        runId=path.runId,
+        pathId=path.pathId,
+        eventCount=len(path.events),
+        rootHash=_root_hash(path),
+        lastSignature=path.events[-1].signature if path.events else None,
+        status=path.status,
+        startedAt=path.startedAt,
+        completedAt=path.completedAt,
+        keyFingerprint=verification_key_fingerprint(public_key),
+        verificationPublicKey=public_key,
+    )
+    signature = sign_json(seal.model_dump(mode="json", by_alias=True, exclude={"signature"}))
+    return path.model_copy(update={"rootHash": seal.rootHash, "seal": seal.model_copy(update={"signature": signature})})
+
+
+def _seal_problem(path: ExecutionPath, trusted_by_fingerprint: dict[str, str]) -> str | None:
+    """Why the seal doesn't vouch for this path, or None when it does."""
+    seal = path.seal
+    assert seal is not None
+    if signature_algorithm(seal.signature) != "ed25519":
+        return "seal is not Ed25519-signed"
+    signer_fp = verification_key_fingerprint(seal.verificationPublicKey)
+    if signer_fp != seal.keyFingerprint:
+        return "seal key fingerprint mismatch"
+    if trusted_by_fingerprint.get(signer_fp) != seal.verificationPublicKey:
+        return f"seal is signed by an untrusted key ({signer_fp})"
+    payload = seal.model_dump(mode="json", by_alias=True, exclude={"signature"})
+    if not verify_json_signature(payload, seal.signature, public_key=seal.verificationPublicKey):
+        return "seal signature invalid"
+    if seal.runId != path.runId or seal.pathId != path.pathId:
+        return "seal belongs to a different path"
+    if seal.eventCount != len(path.events):
+        return f"seal covers {seal.eventCount} events but the path has {len(path.events)}: events were removed or added"
+    if seal.rootHash != _root_hash(path) or seal.lastSignature != (path.events[-1].signature if path.events else None):
+        return "path events do not match the signed seal"
+    if seal.status != path.status or seal.startedAt != path.startedAt or seal.completedAt != path.completedAt:
+        return "run status or timestamps do not match the signed seal"
+    return None
 
 
 def local_trusted_keys() -> list[str]:
@@ -134,16 +193,28 @@ def verify_execution_path(
     if path.rootHash is not None and path.events and path.rootHash != sha256_json([event.signature for event in path.events]):
         return fail(len(path.events), "path rootHash does not match its events")
 
+    complete = False
+    if path.seal is not None:
+        problem = _seal_problem(path, trusted_by_fingerprint)
+        if problem:
+            return fail(len(path.events), problem)
+        complete = bool(path.events)
+
     label = _algorithm_label(algorithms)
     pinned = bool(path.events) and label == "ed25519"
+    if not path.events:
+        reason = "path has no events"
+    elif complete:
+        reason = "signature chain and seal valid against pinned keys; the record is complete as of its seal"
+    else:
+        reason = (
+            "signature chain valid against pinned keys; no seal, so this shows the events present, not that none "
+            "were removed from the end; run status and timestamps are not signed"
+        )
     return ProofVerificationResult(
         valid=bool(path.events),
         checkedEvents=len(path.events),
-        reason=(
-            "signature chain valid against pinned keys; run status and timestamps are not signed"
-            if path.events
-            else "path has no events"
-        ),
+        reason=reason,
         pathKey=path.runId,
         signatureAlgorithm=label,
         publicVerifiable=pinned,
@@ -151,7 +222,9 @@ def verify_execution_path(
         keyPinned=pinned,
         trustedKeyFingerprints=trusted_fingerprints,
         signerKeyFingerprints=signer_fingerprints,
-        unsignedFields=list(UNSIGNED_PATH_FIELDS),
+        unsignedFields=[] if complete else list(UNSIGNED_PATH_FIELDS),
+        complete=complete,
+        sealedAt=path.seal.sealedAt if complete and path.seal else None,
     )
 
 
@@ -178,7 +251,7 @@ def verify_proof_file(
             return result.model_copy(update={"valid": False, "reason": "proof bundle manifest has no rootHash", "tampered": True, "keyPinned": False, "publicVerifiable": False})
         if sha256_json([event.signature for event in exported_path.events]) != root_hash:
             return result.model_copy(update={"valid": False, "reason": "proof bundle root hash does not match manifest", "tampered": True, "keyPinned": False, "publicVerifiable": False})
-        return result
+        return _require_seal(result)
     if proof_path.name == "report.md":
         return verify_proof_file(proof_path.parent, trusted_keys, trusted_fingerprints)
     payload = json.loads(proof_path.read_text(encoding="utf-8"))
@@ -187,8 +260,22 @@ def verify_proof_file(
         keys = _resolve_trusted_keys(exported_path, None, trusted_keys, trusted_fingerprints)
         if keys == [] and (trusted_keys or trusted_fingerprints):
             return _no_matching_pin(exported_path)
-        return verify_execution_path(exported_path, trusted_keys=keys)
+        return _require_seal(verify_execution_path(exported_path, trusted_keys=keys))
     return ProofVerificationResult(valid=False, reason="unsupported proof file shape", tampered=True)
+
+
+def _require_seal(result: ProofVerificationResult) -> ProofVerificationResult:
+    """An exported proof must show it is complete; a chain without a seal could have lost its last events."""
+    if not result.valid or result.complete:
+        return result
+    return result.model_copy(
+        update={
+            "valid": False,
+            "publicVerifiable": False,
+            "reason": "proof has no signed seal, so it can't show that no events were removed from the end; "
+            "re-export it with this version",
+        }
+    )
 
 
 def _resolve_trusted_keys(

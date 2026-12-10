@@ -442,6 +442,9 @@ export interface ProofVerificationResult {
   trustedKeyFingerprints: string[];
   signerKeyFingerprints: string[];
   unsignedFields?: string[];
+  /** True only when a signed seal shows no events were removed from the end. */
+  complete?: boolean;
+  sealedAt?: string | null;
 }
 
 export interface SetupCheck {

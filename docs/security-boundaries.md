@@ -105,7 +105,7 @@ The signed path is the runtime's record. It is complete for what passes through 
 - **The agent's traffic with its model provider**, and any other direct network use while network is open.
 - **Things prevented before launch:** withheld environment variables (keys, tokens), hidden or unapprovable MCP tools.
 - **Rejected local API requests** (bad token, foreign `Host`). They're refused before any handler runs and aren't logged.
-- **The session's final status and its timestamps.** `status`, `startedAt` and `completedAt` sit outside the signature chain; `verify proof` lists them as `unsignedFields` and says so in its reason. A valid proof shows the signed events happened in that order under that key. It does not prove the session ended `COMPLETED` or when.
+- **Anything after the export.** Each exported proof carries a seal, signed with the same key, over its event count, root hash, last signature, run status and timestamps; `verify proof` rejects a proof without one and reports `complete: true` for a sealed one. That shows nothing was removed from the end and the status and times weren't edited, as of the moment of export. A proof exported mid-session is sealed as `RUNNING`. The seal is no defence against the holder of the signing key, who can export less or re-sign anything.
 
 Legacy HMAC paths remain readable for compatibility, but they are marked `legacy_hmac` and are not publicly verifiable proof.
 
@@ -114,7 +114,7 @@ Legacy HMAC paths remain readable for compatibility, but they are marked `legacy
 - Non-macOS fallback is policy-only unless a platform containment runner is added.
 - Network is open for agent sessions unless `CNA_EGRESS_ALLOW` is set (RT-N4).
 - OS sandbox denials are not recorded in the proof (`blocked-unrecorded`).
-- A proof's run status and timestamps are not signed (`unsignedFields`).
+- A proof is complete only as of its export, and only against people who don't hold the signing key.
 - Shared temp folders stay readable inside the sandbox (RT-R6), and a hard link planted in the repo is copied into the capsule (RT-W5).
 - The app build is ad-hoc signed and not notarized; Gatekeeper rejects it until it is Developer ID–signed and notarized. For the alpha, install from source.
 - Managed-agent and Python/MCP plugin sandbox reports may show `compatibility` read containment because those paths still need compatibility adapters.

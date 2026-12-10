@@ -39,7 +39,8 @@ The proof is complete for what passes through the runtime, and silent about what
   and Hermes don't (Codex's own sandbox is read-only for writes but doesn't confine reads; what Hermes's built-in tools
   can do with empty toolsets isn't documented, so it's recorded as unknown).
 - Things prevented before launch (withheld environment variables, hidden MCP tools) and rejected local API requests.
-- A session's final status and timestamps are not signed; `verify proof` lists them as `unsignedFields`.
+- A proof is complete only as of its export: its signed seal shows nothing was removed from the end and the status
+  and times weren't edited, but it can't stop the holder of the signing key from exporting less or re-signing.
 
 ## Policy and approvals
 
