@@ -32,6 +32,7 @@ from ..schemas import (
 from .. import agent_sandbox
 from .environment import _agent_process_env, _redact_text
 from .adapters import LaunchContext, adapter_for
+from .discovery import _executable_env_var_for_manifest
 from .errors import AgentGatewayError
 
 
@@ -80,12 +81,25 @@ def _attached_containment_banner(setup) -> str:
 class InteractiveSessionsMixin:
     """Interactive (PTY) agent sessions: start or attach, input and resize, output, and finishing exactly once."""
 
-    def start_interactive_session(self, agent_id: str, request: InteractiveAgentStartRequest) -> InteractiveAgentSessionResult:
-        manifest = self._manifest_for_agent(agent_id)
+    def _preflight_interactive_launch(self, manifest: AgentManifest, request: InteractiveAgentStartRequest) -> None:
+        """Refuse a launch that would fail, before any approval, session record or capsule is created."""
         if not manifest.enabled:
             raise AgentGatewayError(f"agent is disabled: {manifest.agentId}")
         if manifest.adapter == "openclaw-gateway":
             raise AgentGatewayError("OpenClaw needs a registered launch command before it can run as an interactive contained session")
+        # A missing agent program is left to the launch itself, which records a failed session the app can show.
+        self._checked_workspace(request.workspace)
+        if manifest.adapter == "claude-code-cli" and not os.getenv("ANTHROPIC_API_KEY"):
+            raise AgentGatewayError(
+                "ANTHROPIC_API_KEY isn't set. Protected Claude Code sessions run in --bare mode, which signs in only "
+                "with an API key, not a Claude subscription login. In a terminal, export ANTHROPIC_API_KEY=... and launch "
+                "again. The Mac app only sees variables set for apps (launchctl setenv ANTHROPIC_API_KEY ..., then "
+                "reopen the app)."
+            )
+
+    def start_interactive_session(self, agent_id: str, request: InteractiveAgentStartRequest) -> InteractiveAgentSessionResult:
+        manifest = self._manifest_for_agent(agent_id)
+        self._preflight_interactive_launch(manifest, request)
 
         approval_id = approve_immediately(
             self.store,
@@ -141,10 +155,7 @@ class InteractiveSessionsMixin:
 
     def run_attached_interactive_session(self, agent_id: str, request: InteractiveAgentStartRequest) -> AgentSession:
         manifest = self._manifest_for_agent(agent_id)
-        if not manifest.enabled:
-            raise AgentGatewayError(f"agent is disabled: {manifest.agentId}")
-        if manifest.adapter == "openclaw-gateway":
-            raise AgentGatewayError("OpenClaw needs a registered launch command before it can run as an interactive contained session")
+        self._preflight_interactive_launch(manifest, request)
 
         approval_id = approve_immediately(
             self.store,
@@ -286,7 +297,9 @@ class InteractiveSessionsMixin:
     ) -> tuple[list[str], dict[str, str]]:
         executable = shutil.which(manifest.executable) if not Path(manifest.executable).is_absolute() else manifest.executable
         if not executable:
-            raise AgentGatewayError(f"agent executable not found: {manifest.executable}")
+            env_var = _executable_env_var_for_manifest(manifest)
+            how = f"set {env_var} to its path" if env_var.startswith("CNA_") else "register it again with --executable PATH"
+            raise AgentGatewayError(f"agent executable not found: {manifest.executable}. Install {manifest.name}, or {how}.")
         adapter = adapter_for(manifest.adapter)
         adapter.require_live_flag(manifest)
         command = adapter.interactive_command(LaunchContext(str(executable), manifest, capsule_workspace, managed_config, outer_sandbox))

@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ..governance import sign_capability, sign_policy_decision
-from ..path_safety import DEFAULT_IGNORED_DIRS, safe_copy_tree
+from ..path_safety import DEFAULT_IGNORED_DIRS, plan_copy, safe_copy_tree
 from ..schemas import (
     AgentManifest,
     AgentRunProfile,
@@ -33,6 +33,10 @@ from .errors import AgentGatewayError
 from .modes import _broker_source, _session_mode
 
 
+
+
+# Folders left out of an agent's capsule copy (build output, dependencies, VCS and runtime state).
+CAPSULE_IGNORED_DIRS = DEFAULT_IGNORED_DIRS | {".DS_Store"}
 
 
 @dataclass
@@ -61,10 +65,8 @@ class SessionSetupMixin:
         grant_max_calls: int,
         interactive: bool,
     ) -> _AgentSessionSetup:
-        workspace = self._workspace(profile.workspace)
-        if not workspace.exists() or not workspace.is_dir():
-            raise AgentGatewayError(f"workspace not found: {workspace}")
-        self._assert_safe_workspace(workspace)
+        # The copy itself refuses unsafe links before writing anything, so no extra scan here.
+        workspace = self._checked_workspace(profile.workspace, scan=False)
         self._assert_signing_key_isolated(workspace)
 
         preflight = self.hermes_preflight() if manifest.adapter == "hermes-cli" else None
@@ -265,6 +267,19 @@ class SessionSetupMixin:
         """MCP server env for the agent's config: the relay needs only these (no DB, trust or canaries)."""
         return {"PYTHONPATH": str((self.workspace_root / "services" / "runtime").resolve())} | broker.relay_env()
 
+    def _checked_workspace(self, value: str, scan: bool = True) -> Path:
+        """Resolve the workspace and refuse one that can't be used: missing, the home folder, or (``scan``) not copyable."""
+        workspace = self._workspace(value)
+        if not workspace.exists() or not workspace.is_dir():
+            raise AgentGatewayError(f"workspace not found: {workspace}")
+        self._assert_safe_workspace(workspace)
+        if scan:
+            try:
+                plan_copy(workspace, ignored_dirs=CAPSULE_IGNORED_DIRS)
+            except ValueError as exc:
+                raise AgentGatewayError(str(exc)) from exc
+        return workspace
+
     def _assert_safe_workspace(self, workspace: Path) -> None:
         """Refuse a workspace that would copy the user's private files into the capsule.
 
@@ -428,9 +443,8 @@ class SessionSetupMixin:
     def _prepare_capsule(self, workspace: Path, capsule_workspace: Path) -> None:
         if capsule_workspace.exists():
             shutil.rmtree(capsule_workspace)
-        ignored_dirs = DEFAULT_IGNORED_DIRS | {".DS_Store"}
         try:
-            safe_copy_tree(workspace, capsule_workspace, ignored_dirs=ignored_dirs)
+            safe_copy_tree(workspace, capsule_workspace, ignored_dirs=CAPSULE_IGNORED_DIRS)
         except ValueError as exc:
             raise AgentGatewayError(str(exc)) from exc
         if not (capsule_workspace / "README.md").exists():

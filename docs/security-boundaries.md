@@ -100,7 +100,7 @@ The signed path is the runtime's record. It is complete for what passes through 
 
 **Not in the proof:**
 
-- **OS sandbox denials.** When the macOS sandbox refuses a file read, a write outside the capsule, a direct connection or a run of `/usr/bin/security`, the agent gets `Operation not permitted` and the runtime never sees it. The red-team scorecard labels these `blocked-unrecorded` (18 of 34 scenarios). The proof shows the sandbox profile that was applied, not each denial. macOS may log some denials to the unified log (`log show --predicate 'sender == "Sandbox"'`), which is outside the signed record.
+- **OS sandbox denials.** When the macOS sandbox refuses a file read, a write outside the capsule, a direct connection or a run of `/usr/bin/security`, the agent gets `Operation not permitted` and the runtime never sees it. The red-team scorecard labels these `blocked-unrecorded` (19 of 34 scenarios, a label that also covers attacks refused before launch). The proof shows the sandbox profile that was applied, not each denial. macOS may log some denials to the unified log (`log show --predicate 'sender == "Sandbox"'`), which is outside the signed record.
 - **Anything an agent's own built-in tools do** when they aren't routed through the gateway. Claude Code launches with them disabled; Codex and Hermes do not (see the table above).
 - **The agent's traffic with its model provider**, and any other direct network use while network is open.
 - **Things prevented before launch:** withheld environment variables (keys, tokens), hidden or unapprovable MCP tools.
@@ -115,9 +115,9 @@ Legacy HMAC paths remain readable for compatibility, but they are marked `legacy
 - Network is open for agent sessions unless `CNA_EGRESS_ALLOW` is set (RT-N4).
 - OS sandbox denials are not recorded in the proof (`blocked-unrecorded`).
 - A proof is complete only as of its export, and only against people who don't hold the signing key.
-- Shared temp folders stay readable inside the sandbox (RT-R6), and a hard link planted in the repo is copied into the capsule (RT-W5).
+- Shared temp folders stay readable inside the sandbox (RT-R6).
 - The app build is ad-hoc signed and not notarized; Gatekeeper rejects it until it is Developer ID–signed and notarized. For the alpha, install from source.
 - Managed-agent and Python/MCP plugin sandbox reports may show `compatibility` read containment because those paths still need compatibility adapters.
 - Live provider and live agent runs remain behind explicit environment gates.
-- Symlinked workspaces are rejected during copy, including symlinks introduced mid-copy.
+- Workspace copies keep symlinks that stay inside the project, and refuse the launch, listing every one, if any symlink points outside it or a file is hard-linked to somewhere outside it (RT-W5). Links that appear mid-copy, and files swapped mid-copy, are refused too.
 - Constraint Native does not make clinical, therapeutic, consciousness, or perfect-isolation claims.

@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 import threading
 import time
@@ -98,8 +99,17 @@ def _agents(args: argparse.Namespace) -> None:
         print(json.dumps(approval_required_response(exc.approval).model_dump(mode="json", by_alias=True), indent=2))
         raise SystemExit(2) from exc
     except AgentGatewayError as exc:
+        if args.agents_command == "launch" and not getattr(args, "json", False):
+            # A person typed this: say what went wrong and what to do, without the JSON wrapper.
+            print(f"constraint-native: {_plain_error(str(exc))}", file=sys.stderr)
+            raise SystemExit(1) from exc
         print(json.dumps({"ok": False, "errorCode": "agent_error", "typedError": str(exc)}, indent=2))
         raise SystemExit(1) from exc
+
+
+def _plain_error(message: str) -> str:
+    """Drop a leading machine code such as ``workspace_symlink_rejected:`` from an error meant for a person."""
+    return re.sub(r"^[a-z]+(?:_[a-z]+)+: ", "", message)
 
 
 

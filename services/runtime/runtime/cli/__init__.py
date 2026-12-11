@@ -160,6 +160,7 @@ def main(argv: list[str] | None = None) -> None:
     launch_agent.add_argument("--task", default="Start an interactive protected agent session.")
     launch_agent.add_argument("--no-live", action="store_true")
     launch_agent.add_argument("--no-canary-drill", action="store_true")
+    launch_agent.add_argument("--json", action="store_true", help="Print errors as JSON (for scripts) instead of a plain message.")
     launch_agent.add_argument("--allow-unsandboxed", action="store_true", help="On macOS, run policy-only if the OS sandbox can't be applied (recorded in the session) instead of refusing.")
     preflight_agent = agents_sub.add_parser("preflight")
     preflight_agent.add_argument("agent_id")

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import difflib
 import json
 import os
 import sys
@@ -170,7 +171,7 @@ class AgentGateway(SessionSetupMixin, InteractiveSessionsMixin, HeadlessRunsMixi
             elif normalized == "openclaw":
                 manifest = self.ensure_openclaw_agent()
             else:
-                raise AgentGatewayError(f"agent not found: {agent_id}")
+                raise self._unknown_agent(agent_id)
         executable_found = _executable_found(manifest.executable)
         config_paths: list[Path] = []
         toolsets: list[str] = []
@@ -581,6 +582,15 @@ class AgentGateway(SessionSetupMixin, InteractiveSessionsMixin, HeadlessRunsMixi
         if manifest is None and normalized_agent_id == "openclaw":
             manifest = self.ensure_openclaw_agent()
         if manifest is None:
-            raise AgentGatewayError(f"agent not found: {agent_id}")
+            raise self._unknown_agent(agent_id)
         return manifest
 
+    def _unknown_agent(self, agent_id: str) -> AgentGatewayError:
+        """An "agent not found" error that suggests the closest name and lists what can be launched."""
+        builtin = ["claude", "codex", "hermes", "openclaw"]
+        aliases = {"claude-code": "claude", "codex-cli": "codex", "hermes-cli": "hermes"}
+        registered = [manifest.agentId for manifest in self.store.list_agent_manifests() if manifest.agentId not in aliases]
+        names = list(dict.fromkeys([*builtin, *registered]))
+        match = difflib.get_close_matches(agent_id.lower(), [*names, *aliases], n=1, cutoff=0.6)
+        hint = f" Did you mean {aliases.get(match[0], match[0])}?" if match else ""
+        return AgentGatewayError(f"agent not found: {agent_id}.{hint} Agents you can launch: {', '.join(names)}.")

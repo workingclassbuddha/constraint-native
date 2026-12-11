@@ -69,8 +69,8 @@ def test_safe_copy_tree_rejects_symlink_created_during_copy(tmp_path: Path, monk
     from runtime import path_safety
     original_copy_regular_file = path_safety._copy_regular_file
 
-    def copy_regular_file_with_late_symlink(src, dst, root, label):
-        original_copy_regular_file(src, dst, root, label)
+    def copy_regular_file_with_late_symlink(src, dst, root, label, **kwargs):
+        original_copy_regular_file(src, dst, root, label, **kwargs)
         late = source / "late_escape"
         if not late.exists():
             late.symlink_to(outside)

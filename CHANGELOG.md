@@ -2,6 +2,27 @@
 
 All notable changes are listed here. The project is alpha: expect breaking changes between minor versions.
 
+## Unreleased
+
+### Launching
+
+- `launch` checks the workspace, and the API key for Claude Code, before it creates a session, approval or
+  workspace copy. A missing `ANTHROPIC_API_KEY` used to start a Claude session that couldn't sign in.
+- Launch errors are plain messages on stderr; `--json` keeps the JSON output for scripts. A mistyped agent name
+  suggests the closest one (`claud` → `claude`) and lists the agents you can launch.
+- A missing agent program says how to install it or point at it.
+
+### Security
+
+- The workspace copy keeps symlinks that stay inside the project (such as `AGENTS.md -> CLAUDE.md`) and refuses the
+  launch, listing every one, when any symlink points outside it. Before, any symlink stopped the launch and only the
+  first was named.
+- A file hard-linked to somewhere outside the project is refused, which closes red-team gap RT-W5. The scorecard is
+  now 13 blocked and recorded, 19 blocked (not recorded) and 2 known gaps.
+- The copy is planned in one pass and copied in another, instead of rescanning every folder's subtree. A file
+  swapped, turned into a symlink or replaced by a pipe mid-copy is refused.
+- Each copied file is closed once. The old code could close another thread's file by mistake.
+
 ## 0.1.1 (alpha), 2026-12-10
 
 ### Security

@@ -26,15 +26,14 @@ it on other Macs. Install from source and use the CLI (see the README quickstart
 
 - **Shared temp folders stay readable** inside the macOS sandbox, so tools keep working (RT-R6). Don't leave secrets
   in `/tmp`.
-- **A hard link planted in the repo** is copied into the agent's workspace copy with the contents of whatever it
-  points at (RT-W5). A `git clone` can't create one; something local has to.
 
 ## What the signed record does not contain
 
 The proof is complete for what passes through the runtime, and silent about what the OS stops on its own:
 
-- **OS sandbox denials** (a blocked file read, write or connection) are blocked but not recorded. 18 of the 34
-  red-team attacks are "blocked, not recorded" for this or a similar reason.
+- **OS sandbox denials** (a blocked file read, write or connection) are blocked but not recorded. 19 of the 34
+  red-team attacks are "blocked, not recorded" for this or a similar reason, including attacks refused before the
+  agent starts, such as a hard link planted in the repo (RT-W5).
 - **Agents' built-in tools** that aren't routed through the gateway. Claude Code launches with them disabled; Codex
   and Hermes don't (Codex's own sandbox is read-only for writes but doesn't confine reads; what Hermes's built-in tools
   can do with empty toolsets isn't documented, so it's recorded as unknown).

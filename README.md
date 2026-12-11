@@ -595,6 +595,9 @@ This is an early local-first runtime for governing coding agents and MCP tools. 
 
 ## Troubleshooting
 
+- `ANTHROPIC_API_KEY isn't set`: protected Claude Code sessions run in `--bare` mode, which signs in only with an API key. Export it in the terminal you launch from; for the Mac app, use `launchctl setenv ANTHROPIC_API_KEY ...` and reopen the app.
+- `symlinks in the workspace point outside it` (or `hard link to a file outside it`): the agent works on a copy of the project, and a link out of it could hand the agent files from elsewhere. The message lists each one; remove or move them, or launch from a folder without them. Links that stay inside the project are fine. Hard links usually come from a virtual environment or package cache (uv and pnpm make them): recreate it as `.venv`, which isn't copied.
+- `it is (or contains) your home folder`: `launch` uses the current folder as the workspace. `cd` into a project folder first, or pass `--workspace PATH`.
 - `ModuleNotFoundError: runtime`: run `python -m pip install -e "services/runtime[dev]"` or prefix commands with `PYTHONPATH=services/runtime`.
 - `python: command not found`: use `./scripts/cna_python.sh`; it chooses `.venv/bin/python`, then `python3`, then `python`.
 - `constraint-native: command not found`: run `npm link` from the repository root, or use `./bin/constraint-native`.
