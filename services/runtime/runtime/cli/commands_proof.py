@@ -104,7 +104,7 @@ def _report(args: argparse.Namespace) -> None:
     try:
         result = export_proof_report(
             RunStore(),
-            ProofReportRequest(pathKey=args.path_key, outDir=args.out, includeRawJson=not args.no_raw_json),
+            ProofReportRequest(pathKey=args.path_key, outDir=args.out or ".cna/reports", includeRawJson=not args.no_raw_json),
         )
         print(json.dumps(result.model_dump(mode="json", by_alias=True), indent=2))
     except FileNotFoundError as exc:
