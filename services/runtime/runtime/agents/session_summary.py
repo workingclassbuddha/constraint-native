@@ -35,10 +35,22 @@ def _record_lines(store: RunStore, session: AgentSession) -> list[str]:
     if other:
         counts.append(f"{other} unclassified")
     outcomes = ", ".join(counts) if calls else "No tool calls recorded"
-    return [
+    lines = [
         f"  MCP gateway    {outcomes}",
         f"  Event chain    {check.checkedEvents} signatures verified locally",
     ]
+    # Show only known labels derived from signed fields. Never repeat arbitrary hostnames or file names.
+    launch = next((event.data for event in path.events if event.action == "interactive:launch"), {})
+    profile = next((event.data for event in path.events if event.action == "interactive:sandbox:profile"), {})
+    network = {"offline": "Offline", "proxy-allowlist": "Proxy allowlist", "open": "Open"}.get(profile.get("networkMode"))
+    if network and session.exitCode is not None:
+        lines.append(f"  Network        {network} (macOS profile)")
+    omitted = launch.get("excludedEnvFiles")
+    if launch.get("includeEnvFiles") is True:
+        lines.append("  Workspace      .env files permitted. Check the saved copy for secrets.")
+    elif launch.get("includeEnvFiles") is False and isinstance(omitted, int):
+        lines.append(f"  Workspace      .env filter on ({omitted} omitted from copy)")
+    return lines
 
 
 def _format_summary(store: RunStore, session: AgentSession) -> str:

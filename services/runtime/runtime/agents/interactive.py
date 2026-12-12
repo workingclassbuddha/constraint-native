@@ -76,7 +76,7 @@ def _attached_containment_banner(setup) -> str:
     if setup.include_env_files:
         lines.append("Workspace: .env and .env.* included by request. Secrets in these files remain in the saved workspace.")
     else:
-        lines.append(f"Workspace: .env and .env.* excluded from the copy ({setup.excluded_env_files} entries omitted).")
+        lines.append(f"Workspace: .env and .env.* excluded from the copy ({setup.excluded_env_files} omitted).")
         if not containment or containment.osSandbox != "macos-sandbox":
             lines.append("Without an OS sandbox the agent may read original files directly.")
     if containment and containment.osSandbox == "macos-sandbox" and containment.network == "offline":
@@ -190,7 +190,10 @@ class InteractiveSessionsMixin:
             env.update(dict.fromkeys(("TMPDIR", "TMP", "TEMP"), str(setup.private_tmp)))
             if setup.egress is not None:
                 env |= setup.egress.client_env()
-            command, sandboxed_session = self._apply_agent_sandbox(setup, manifest, command, allow_unsandboxed=request.allowUnsandboxed)
+            command, sandboxed_session = self._apply_agent_sandbox(
+                setup, manifest, command, allow_unsandboxed=request.allowUnsandboxed,
+                require_network_enforcement=request.offline or request.allowedHosts is not None,
+            )
             containment = sandboxed_session.containment
             sandboxed = containment is not None and containment.osSandbox == "macos-sandbox"
             if request.offline and (not sandboxed or containment.network != "offline" or setup.egress is not None):
