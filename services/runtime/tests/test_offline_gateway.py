@@ -10,7 +10,8 @@ from unittest.mock import patch
 from runtime.governance import sign_capability, verify_policy_signature
 from runtime.mcp_gateway import MCPGateway, MCPGatewayError
 from runtime.proof import verify_execution_path
-from runtime.schemas import CapabilityGrant, MCPServerManifest, MCPToolPolicy
+from runtime.policy import install_policy_bundle
+from runtime.schemas import CapabilityGrant, MCPServerManifest, MCPToolPolicy, PolicyBundle, PolicyRule
 from runtime.session_broker import SessionBroker
 from runtime.storage import RunStore
 
@@ -77,6 +78,22 @@ class TestOfflineGateway(TestCase):
                 self.assertTrue(response["isError"])
             else:
                 self.assertEqual(json.loads(response["content"][0]["text"])["matches"], [])
+
+    def test_file_rules_are_recorded_before_any_file_is_opened(self):
+        rule = PolicyRule(ruleId="local-only", effect="deny", subjects=["*"], actions=["mcp.tool.call"], pathScopes=["private"])
+        install_policy_bundle(self.store, PolicyBundle(bundleId="test.project", name="Project", rules=[rule]))
+        with patch.object(self.broker._gateway, "_native_tool_result") as operation:
+            for name in ("workspace/read", "workspace/search"):
+                reply = self.request("tools/call", name=name, arguments={"path": "docs/../private/note.txt", "query": "local"})
+                self.assertTrue(reply["isError"])
+                self.assertEqual(reply["content"][0]["text"], "policy_bundle_denied")
+            operation.assert_not_called()
+        path = self.store.load_path("offline")
+        self.assertEqual(len(path.events), 2)
+        self.assertTrue(verify_execution_path(path).valid)
+        for event in path.events:
+            self.assertEqual(event.policyDecision.policyRuleId, "local-only")
+            self.assertEqual(event.policyDecision.policyBundleId, "test.project")
 
     def test_denials_are_signed_without_upstream_discovery_or_execution(self):
         policy = MCPToolPolicy(toolId="constraint.native:network/request", serverId="constraint.native", toolName="network/request", allowed=True)

@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import pty
 import subprocess
 import sys
 import tempfile
@@ -150,11 +151,12 @@ class TestLaunchControls(TestCase):
                 self.assertEqual(preview["files"], 3 if include else 2)
                 self.assertEqual(preview["excludedEnvFiles"], 0 if include else 1)
                 request = InteractiveAgentStartRequest(workspace=str(self.project), includeEnvFiles=include)
-                with redirect_stdout(io.StringIO()) as out, redirect_stderr(io.StringIO()):
+                with redirect_stdout(io.StringIO()) as out, redirect_stderr(io.StringIO()) as receipt:
                     session = self.gateway.run_attached_interactive_session(agent.agentId, request)
                 self.assertEqual(session.exitCode, 0)
                 self.assertEqual((Path(session.capsulePath) / ".env.local").exists(), include)
                 self.assertIn("included by request" if include else "may read original files", out.getvalue())
+                self.assertIn("Check the saved copy for secrets" if include else "1 omitted from copy", receipt.getvalue())
                 launch = next(event.data for event in self.store.list_path_events(session.pathKey) if event.action == "interactive:launch")
                 self.assertEqual(launch["includeEnvFiles"], include)
                 self.assertEqual(launch["excludedEnvFiles"], preview["excludedEnvFiles"])
@@ -205,6 +207,7 @@ pathlib.Path('result.txt').write_text('ok')
         self.assertEqual(session.exitCode, 0)
         self.assertIn("Network: offline", out.getvalue())
         self.assertIn("signatures verified", summary.getvalue())
+        self.assertIn("Offline (macOS profile)", summary.getvalue())
         self.assertEqual(session.containment.network, "offline")
         self.assertFalse(session.containmentReport.networkAllowed)
         workspace = Path(session.capsulePath)
@@ -233,6 +236,35 @@ pathlib.Path('result.txt').write_text('ok')
     @skipUnless(sys.platform == "darwin", "requires macOS sandbox-exec")
     def test_real_macos_sandbox_accepts_offline_profile_and_private_temp(self):
         self._offline_session()
+
+    @skipUnless(sys.platform == "darwin", "requires macOS sandbox-exec")
+    def test_offline_readme_example_through_the_linked_cli(self):
+        project = self.root / "demo"
+        project.mkdir()
+        (project / "README.md").touch()
+        (project / ".env.local").touch()
+        subprocess.run(
+            [str(self.launcher), "agents", "register", "generic", "--id", "list-project", "--executable", "/bin/ls", "--arg=-A"],
+            cwd=self.project, check=True, capture_output=True, timeout=30,
+        )
+        flags = ["--workspace", str(project), "--offline"]
+        preview = self._preview("list-project", *flags)
+        self.assertEqual((preview["files"], preview["excludedEnvFiles"], preview["network"]), (1, 1, "offline"))
+        master, slave = pty.openpty()
+        try:
+            result = subprocess.run(
+                [str(self.launcher), "launch", "list-project", *flags, "--no-canary-drill"],
+                cwd=self.project, stdin=slave, stdout=slave, stderr=subprocess.PIPE, text=True, timeout=30,
+            )
+        finally:
+            os.close(master)
+            os.close(slave)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Completed (exit 0)", result.stderr)
+        self.assertIn("Offline (macOS profile)", result.stderr)
+        session, = self.store.list_agent_sessions()
+        self.assertEqual([entry.name for entry in Path(session.capsulePath).iterdir()], ["README.md"])
+        self.assertTrue((project / ".env.local").is_file())
 
     def test_offline_does_not_pass_provider_credentials_or_probe_hermes(self):
         self._stand_in()

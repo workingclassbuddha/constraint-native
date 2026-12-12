@@ -189,7 +189,10 @@ class SessionSetupMixin:
             excluded_env_files=excluded_env_files,
         )
 
-    def _apply_agent_sandbox(self, setup: "_AgentSessionSetup", manifest: AgentManifest, command: list[str], allow_unsandboxed: bool) -> tuple[list[str], AgentSession]:
+    def _apply_agent_sandbox(
+        self, setup: "_AgentSessionSetup", manifest: AgentManifest, command: list[str],
+        allow_unsandboxed: bool, *, require_network_enforcement: bool = False,
+    ) -> tuple[list[str], AgentSession]:
         """Wrap an interactive agent in the macOS sandbox, or refuse (fail closed).
 
         Non-macOS stays policy-only (a Linux sandbox is planned). On macOS a missing sandbox-exec, a profile that
@@ -201,6 +204,8 @@ class SessionSetupMixin:
             return command, session
 
         def unsandboxed(reason: str) -> tuple[list[str], AgentSession]:
+            if require_network_enforcement:
+                raise AgentGatewayError(f"Cannot enforce the requested network restrictions. Launch refused: {reason}.")
             if not allow_unsandboxed:
                 raise AgentGatewayError(f"refusing to launch without the macOS sandbox: {reason}. Pass allowUnsandboxed to run policy-only anyway.")
             containment = session.containment or adapter_containment(manifest.adapter)

@@ -141,14 +141,14 @@ class MCPGateway:
             )
         return tools
 
-    def _upstream_policy(self, server_id: str, tool_name: str) -> MCPToolPolicy | None:
+    def _stored_tool_policy(self, server_id: str, tool_name: str) -> MCPToolPolicy | None:
         return self.store.load_mcp_tool_policy(_canonical_tool_id(server_id, tool_name)) or self.store.load_mcp_tool_policy(f"{server_id}:{tool_name}")
 
     def _listable_upstream_tool(self, server_id: str, tool: MCPToolDescriptor) -> bool:
         """Only clean descriptions reach the model, and never one that changed after approval."""
         if tool_description_tainted(tool):
             return False
-        policy = self._upstream_policy(server_id, tool.name)
+        policy = self._stored_tool_policy(server_id, tool.name)
         if policy is not None and policy.allowed and policy.approvedDigest != tool_descriptor_digest(tool):
             return False
         return True
@@ -257,6 +257,7 @@ class MCPGateway:
         schema_error: str | None = None,
         upstream_manifest_digest: str | None = None,
         output_quarantine_reason: str | None = None,
+        preflight_denial: PolicyDecision | None = None,
     ) -> MCPInvocation:
         started = time.monotonic()
         offline_block = self.offline and (server_id != "constraint.native" or tool_name not in _OFFLINE_NATIVE_TOOLS)
@@ -319,7 +320,7 @@ class MCPGateway:
             decision = tool_policy_decision
             error_code = _policy_error_code(tool_policy_decision.reason)
             safe_output = ""
-        elif (bundle_denial := self._bundle_denial(grant, tool_name, target_path, tool_policy)) is not None:
+        elif (bundle_denial := preflight_denial or self._bundle_denial(grant, tool_name, target_path, tool_policy)) is not None:
             status = "blocked"
             decision = bundle_denial
             error_code = "policy_bundle_denied"
@@ -485,6 +486,18 @@ class MCPGateway:
                     canaries=canaries,
                     source=source,
                 )
+            # Apply explicit file rules before touching the filesystem. Preserve the signed decision
+            # even if the policy is changed between preflight and writing the event.
+            if native_name in {"workspace/read", "workspace/search"}:
+                target = str(arguments.get("path") or arguments.get("target") or native_name)
+                policy = self._stored_tool_policy("constraint.native", native_name)
+                denied = self._bundle_denial(grant, native_name, target, policy)
+                if denied is not None:
+                    return self.invoke_governed_tool(
+                        path_key, "constraint.native", native_name, arguments, "",
+                        grant=grant, sandbox_mode=sandbox_mode, canaries=canaries, source=source,
+                        preflight_denial=denied,
+                    )
             output, forced_error, files_read, files_written = self._native_tool_result(native_name, arguments, workspace or Path.cwd())
             return self.invoke_governed_tool(
                 path_key,
@@ -548,10 +561,12 @@ class MCPGateway:
                 source="upstream_mcp",
                 upstream_manifest_digest=digest,
             )
-        if not self._preflight_policy_denial(server.serverId, upstream_tool, arguments, grant):
+        policy_denial = self._preflight_policy_denial(server.serverId, upstream_tool, arguments, grant)
+        if not policy_denial:
             # Stop before the upstream server runs if a bundle deny rule matches (recorded with its bundle and rule).
             target = str(arguments.get("path") or arguments.get("target") or upstream_tool)
-            if self._bundle_denial(grant, upstream_tool, target, self._upstream_policy(server.serverId, upstream_tool)) is not None:
+            denied = self._bundle_denial(grant, upstream_tool, target, self._stored_tool_policy(server.serverId, upstream_tool))
+            if denied is not None:
                 return self.invoke_governed_tool(
                     path_key,
                     server.serverId,
@@ -563,8 +578,8 @@ class MCPGateway:
                     canaries=canaries,
                     source="upstream_mcp",
                     upstream_manifest_digest=digest,
+                    preflight_denial=denied,
                 )
-        policy_denial = self._preflight_policy_denial(server.serverId, upstream_tool, arguments, grant)
         if policy_denial:
             return self.invoke_governed_tool(
                 path_key,
@@ -718,7 +733,7 @@ class MCPGateway:
             return None
         if tool_description_tainted(descriptor):
             return "mcp_description_tainted"
-        policy = self._upstream_policy(server_id, descriptor.name)
+        policy = self._stored_tool_policy(server_id, descriptor.name)
         if policy is not None and policy.allowed and policy.approvedDigest != tool_descriptor_digest(descriptor):
             return "mcp_manifest_changed"
         return None
@@ -745,7 +760,7 @@ class MCPGateway:
         grant: CapabilityGrant | None,
     ) -> tuple[PolicyDecision, MCPToolPolicy | None]:
         tool_id = _canonical_tool_id(server_id, tool_name)
-        policy = self.store.load_mcp_tool_policy(tool_id) or self.store.load_mcp_tool_policy(f"{server_id}:{tool_name}")
+        policy = self._stored_tool_policy(server_id, tool_name)
         target_path = str(arguments.get("path") or arguments.get("target") or arguments.get("url") or tool_name)
         subject = grant.subject if grant else f"mcp:{server_id}"
         base = PolicyDecision(
