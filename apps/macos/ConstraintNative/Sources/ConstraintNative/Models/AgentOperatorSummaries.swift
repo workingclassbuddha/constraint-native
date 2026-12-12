@@ -11,11 +11,52 @@ enum AgentDisplayName {
   }
 }
 
+/// Kept in memory for Quick Launch. An empty array means to inherit the shell's settings.
+struct TerminalNetworkSettings {
+  var restrictHosts = false
+  var hostText = ""
+
+  var allowedHosts: [String]? {
+    guard restrictHosts else { return [] }
+    var hosts: [String] = []
+    var seen = Set<String>()
+    for entry in hostText.components(separatedBy: ",") {
+      var host = entry.trimmingCharacters(in: .whitespacesAndNewlines)
+      if host.hasSuffix(".") { host.removeLast() }
+      guard !host.isEmpty, host.utf8.count <= 253, host.utf8.allSatisfy({ $0 < 128 }) else { return nil }
+      host = host.lowercased()
+      let labels = host.components(separatedBy: ".")
+      guard let last = labels.last, !last.allSatisfy(\.isNumber) else { return nil }
+      for label in labels {
+        guard (1...63).contains(label.count), !label.hasPrefix("-"), !label.hasSuffix("-"),
+              label.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" }) else { return nil }
+      }
+      if seen.insert(host).inserted { hosts.append(host) }
+    }
+    return hosts
+  }
+
+  func validationIssue(usesTerminal: Bool) -> String? {
+    guard restrictHosts else { return nil }
+    guard usesTerminal else { return "Allowed hosts require a Terminal launch. Choose Hermes, Codex or Claude." }
+    guard allowedHosts != nil else {
+      return "Enter comma-separated hostnames, such as api.example.com. Omit URLs, ports, IP addresses and wildcards."
+    }
+    return nil
+  }
+}
+
 enum TerminalLaunchMatcher {
+  private static func parseStart(_ value: String) -> Date? {
+    let formatter = ISO8601DateFormatter()
+    if value.contains(".") { formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds] }
+    return formatter.date(from: value)
+  }
+
   static func matches(_ session: AgentSession, agentId: String, startedAfter: Date) -> Bool {
     guard session.agentId == agentId,
           session.launchedFrom == "terminal",
-          let sessionStartedAt = ISO8601DateFormatter().date(from: session.startedAt)
+          let sessionStartedAt = parseStart(session.startedAt)
     else {
       return false
     }

@@ -63,6 +63,14 @@ class AgentGateway(SessionSetupMixin, InteractiveSessionsMixin, HeadlessRunsMixi
         return self.store.list_agent_manifests()
 
     def register_agent(self, request: AgentRegisterRequest) -> AgentManifest:
+        return self.store.save_agent_manifest(self._build_manifest(request, probe_version=True))
+
+    @staticmethod
+    def _build_manifest(request: AgentRegisterRequest, *, probe_version: bool) -> AgentManifest:
+        """Plan a launch without executing even the agent's --version command."""
+        def version(command: list[str]) -> str | None:
+            return _agent_version(command) if probe_version else None
+
         if request.kind in {"codex", "codex-cli"}:
             executable = request.executable or _detect_executable("codex")
             manifest = AgentManifest(
@@ -71,7 +79,7 @@ class AgentGateway(SessionSetupMixin, InteractiveSessionsMixin, HeadlessRunsMixi
                 adapter=request.adapter or "codex-cli",
                 executable=executable,
                 arguments=request.arguments,
-                version=_agent_version([executable, "--version"]),
+                version=version([executable, "--version"]),
                 riskTags=["coding_agent", "mcp_client", "local_process"],
             )
         elif request.kind == "claude-code":
@@ -82,7 +90,7 @@ class AgentGateway(SessionSetupMixin, InteractiveSessionsMixin, HeadlessRunsMixi
                 adapter=request.adapter or "claude-code-cli",
                 executable=executable,
                 arguments=request.arguments,
-                version=_agent_version([executable, "--version"]),
+                version=version([executable, "--version"]),
                 riskTags=["coding_agent", "mcp_client", "local_process", "claude"],
             )
         elif request.kind == "hermes":
@@ -93,7 +101,7 @@ class AgentGateway(SessionSetupMixin, InteractiveSessionsMixin, HeadlessRunsMixi
                 adapter=request.adapter or "hermes-cli",
                 executable=executable,
                 arguments=request.arguments,
-                version=_agent_version([executable, "--version"]),
+                version=version([executable, "--version"]),
                 riskTags=["coding_agent", "mcp_client", "local_process", "hermes"],
             )
         elif request.kind == "openclaw":
@@ -105,7 +113,7 @@ class AgentGateway(SessionSetupMixin, InteractiveSessionsMixin, HeadlessRunsMixi
                 adapter=request.adapter or ("process-pty" if launchable else "openclaw-gateway"),
                 executable=executable,
                 arguments=request.arguments,
-                version=_agent_version(["node", str(executable), "--version"]) if str(executable).endswith(".js") else _agent_version([executable, "--version"]),
+                version=version(["node", str(executable), "--version"]) if str(executable).endswith(".js") else version([executable, "--version"]),
                 mcpGatewayEnabled=True,
                 containmentRequired=launchable,
                 riskTags=["coding_agent", "gateway", "openclaw", *([] if launchable else ["observed"]), *(["launchable"] if launchable else [])],
@@ -132,7 +140,7 @@ class AgentGateway(SessionSetupMixin, InteractiveSessionsMixin, HeadlessRunsMixi
                 arguments=request.arguments,
                 riskTags=["generic_agent", "local_process"],
             )
-        return self.store.save_agent_manifest(manifest)
+        return manifest
 
     def ensure_codex_agent(self) -> AgentManifest:
         existing = self.store.load_agent_manifest("codex-cli")
@@ -250,7 +258,7 @@ class AgentGateway(SessionSetupMixin, InteractiveSessionsMixin, HeadlessRunsMixi
             safetyWarnings=warnings,
         ))
 
-    def hermes_preflight(self) -> HermesPreflight:
+    def hermes_preflight(self, *, probe_version: bool = True) -> HermesPreflight:
         manifest = self.ensure_hermes_agent()
         executable = manifest.executable
         config_path = Path(os.getenv("HERMES_HOME", "~/.hermes")).expanduser() / "config.yaml"
@@ -270,7 +278,7 @@ class AgentGateway(SessionSetupMixin, InteractiveSessionsMixin, HeadlessRunsMixi
             warnings.append(_missing_executable_warning(manifest))
         return HermesPreflight(
             executable=executable,
-            version=manifest.version or _agent_version([executable, "--version"]),
+            version=manifest.version or (_agent_version([executable, "--version"]) if probe_version else None),
             gatewayUrl=gateway_url,
             gatewayHealthy=gateway_healthy,
             gatewayStatus=gateway_status,
@@ -570,20 +578,17 @@ class AgentGateway(SessionSetupMixin, InteractiveSessionsMixin, HeadlessRunsMixi
             impacts=impacts,
         )
 
-    def _manifest_for_agent(self, agent_id: str) -> AgentManifest:
-        normalized_agent_id = _normalize_agent_id(agent_id)
-        manifest = self.store.load_agent_manifest(normalized_agent_id)
-        if manifest is None and normalized_agent_id == "codex-cli":
-            manifest = self.ensure_codex_agent()
-        if manifest is None and normalized_agent_id == "hermes":
-            manifest = self.ensure_hermes_agent()
-        if manifest is None and normalized_agent_id == "claude-code":
-            manifest = self.ensure_claude_agent()
-        if manifest is None and normalized_agent_id == "openclaw":
-            manifest = self.ensure_openclaw_agent()
-        if manifest is None:
+    def _manifest_for_agent(self, agent_id: str, *, preview: bool = False) -> AgentManifest:
+        normalized = _normalize_agent_id(agent_id)
+        manifest = self.store.load_agent_manifest(normalized)
+        if manifest is not None:
+            return manifest
+        if normalized not in {"codex-cli", "hermes", "claude-code", "openclaw"}:
             raise self._unknown_agent(agent_id)
-        return manifest
+        # Registration via an explicit command can probe versions. A launch should never
+        # execute the agent outside its sandbox, including the first launch on a new machine.
+        manifest = self._build_manifest(AgentRegisterRequest(kind=normalized), probe_version=False)
+        return manifest if preview else self.store.save_agent_manifest(manifest)
 
     def _unknown_agent(self, agent_id: str) -> AgentGatewayError:
         """An "agent not found" error that suggests the closest name and lists what can be launched."""

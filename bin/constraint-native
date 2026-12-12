@@ -33,10 +33,10 @@ PY_LAUNCHER="$REPO_ROOT/scripts/cna_python.sh"
 usage() {
   cat <<'EOF'
 Usage:
-  constraint-native launch hermes [--workspace PATH]
-  constraint-native launch codex [--workspace PATH]
-  constraint-native launch claude [--workspace PATH] [--allow-unsandboxed]
-  constraint-native launch openclaw [--workspace PATH]
+  constraint-native launch {hermes,codex,claude,openclaw} [--workspace PATH]
+    --preview [--json]   Check the project and show the launch plan without starting an agent
+    --allow-host HOST    Require a macOS network allowlist. Repeat once per exact hostname.
+    --allow-unsandboxed  Permit policy-only fallback on macOS (incompatible with --allow-host)
   constraint-native agents run hermes [--workspace PATH] [--task TEXT] [--timeout-seconds N]
   constraint-native <runtime-cli-args>
 
@@ -55,6 +55,8 @@ export CNA_SQLITE_PATH="${CNA_SQLITE_PATH:-$REPO_ROOT/.cna/runtime.sqlite3}"
 export CNA_TRUST_BACKEND="${CNA_TRUST_BACKEND:-file}"
 export PYTHONPATH="${PYTHONPATH:-$REPO_ROOT/services/runtime}"
 
+# The Python runtime and .venv live here. User-supplied paths still belong to the caller.
+export CNA_CALLER_CWD="$CALLER_CWD"
 cd "$REPO_ROOT"
 
 if [ "${1:-}" = "launch" ]; then
@@ -66,37 +68,19 @@ if [ "${1:-}" = "launch" ]; then
   agent="$1"
   shift
   args=()
-  workspace_set=0
-  while [ "$#" -gt 0 ]; do
-    case "$1" in
-      --workspace)
-        workspace_set=1
-        args+=("$1")
-        shift
-        if [ "$#" -eq 0 ]; then
-          echo "constraint-native: --workspace requires a path" >&2
-          exit 2
-        fi
-        args+=("$1")
-        ;;
-      --external-terminal)
-        ;;
-      *)
-        args+=("$1")
-        ;;
-    esac
-    shift
+  for arg in "$@"; do
+    if [ "$arg" != "--external-terminal" ]; then
+      args+=("$arg")
+    fi
   done
-  if [ "$workspace_set" -eq 0 ]; then
-    args+=(--workspace "$CALLER_CWD")
-  fi
   case "$agent" in
     hermes|hermes-cli) export CNA_ENABLE_LIVE_HERMES="${CNA_ENABLE_LIVE_HERMES:-1}" ;;
     codex|codex-cli) export CNA_ENABLE_LIVE_CODEX="${CNA_ENABLE_LIVE_CODEX:-1}" ;;
     claude|claude-code) export CNA_ENABLE_LIVE_CLAUDE="${CNA_ENABLE_LIVE_CLAUDE:-1}" ;;
     openclaw) export CNA_ENABLE_LIVE_OPENCLAW="${CNA_ENABLE_LIVE_OPENCLAW:-1}" ;;
   esac
-  exec "$PY_LAUNCHER" -m runtime.cli agents launch "$agent" "${args[@]}"
+  # Also works under the Bash 3.2 shipped with macOS when args is empty.
+  exec "$PY_LAUNCHER" -m runtime.cli agents launch "$agent" ${args[@]+"${args[@]}"}
 fi
 
 if [ "${1:-}" = "agents" ] && [ "${2:-}" = "run" ] && [ "${3:-}" = "hermes" ]; then
@@ -110,6 +94,10 @@ if [ "${1:-}" = "agents" ] && [ "${2:-}" = "run" ] && [ "${3:-}" = "hermes" ]; t
 
   while [ "$#" -gt 0 ]; do
     case "$1" in
+      --workspace=*)
+        workspace_set=1
+        args+=("$1")
+        ;;
       --workspace)
         workspace_set=1
         args+=("$1")

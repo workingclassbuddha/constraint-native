@@ -3,10 +3,9 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
-
-
-
+from pathlib import Path
 
 from .commands_agents import _agents
 from .commands_mcp import _mcp
@@ -14,6 +13,13 @@ from .commands_plugins import _plugin
 from .commands_policy import _approvals, _gauntlet, _policy
 from .commands_proof import _blast_radius, _paths, _report, _trust, _verify
 from .commands_runtime import _demo, _doctor, _legacy_run, _runtime, _sandbox, _setup
+
+
+def _caller_path(value: str) -> str:
+    """Resolve user paths from the launching shell, even through an npm-linked wrapper."""
+    if not value:
+        raise argparse.ArgumentTypeError("expected a nonempty path")
+    return str(Path(os.getenv("CNA_CALLER_CWD", ".")) / Path(value).expanduser())
 
 
 def _bind_key_values(argv: list[str]) -> list[str]:
@@ -93,9 +99,9 @@ def main(argv: list[str] | None = None) -> None:
     verify_cmd = subcommands.add_parser("verify", help="Verify exported proof bundles.")
     verify_sub = verify_cmd.add_subparsers(dest="verify_command", required=True)
     verify_proof = verify_sub.add_parser("proof", help="Verify a proof bundle against pinned keys (local trust store by default).")
-    verify_proof.add_argument("path")
+    verify_proof.add_argument("path", type=_caller_path)
     verify_proof.add_argument("--key", action="append", default=[], help="Trusted Ed25519 public key (base64url). Repeatable.")
-    verify_proof.add_argument("--key-file", action="append", default=[], help="JSON file with a trusted publicKey, e.g. from `trust export-public-key`. Repeatable.")
+    verify_proof.add_argument("--key-file", type=_caller_path, action="append", default=[], help="JSON file with a trusted publicKey, e.g. from `trust export-public-key`. Repeatable.")
     verify_proof.add_argument("--fingerprint", action="append", default=[], help="Pinned key fingerprint (>=16 hex chars of SHA-256). Repeatable.")
 
     policy = subcommands.add_parser("policy", help="Install and inspect signed policy bundles.")
@@ -116,7 +122,7 @@ def main(argv: list[str] | None = None) -> None:
     preset_install = policy_presets_sub.add_parser("install")
     preset_install.add_argument("preset_id")
     preset_install.add_argument("--agent", default="hermes")
-    preset_install.add_argument("--workspace", default=".")
+    preset_install.add_argument("--workspace", type=_caller_path, default=".")
     preset_install.add_argument("--confirm", action="store_true")
 
     setup = subcommands.add_parser("setup", help="First-run setup and readiness checks.")
@@ -147,7 +153,7 @@ def main(argv: list[str] | None = None) -> None:
     register_agent.add_argument("--arg", action="append", default=[])
     run_agent = agents_sub.add_parser("run")
     run_agent.add_argument("agent_id")
-    run_agent.add_argument("--workspace", required=True)
+    run_agent.add_argument("--workspace", type=_caller_path, required=True)
     run_agent.add_argument("--task", default="Run a governed agent canary-leak drill behind the Constraint Native firewall.")
     run_agent.add_argument("--confirm", action="store_true")
     run_agent.add_argument("--real", action="store_true", help="Launch the registered executable instead of the deterministic fixture session.")
@@ -156,17 +162,19 @@ def main(argv: list[str] | None = None) -> None:
     run_agent.add_argument("--timeout-seconds", type=int, default=60)
     launch_agent = agents_sub.add_parser("launch", help="Launch an interactive protected agent session.")
     launch_agent.add_argument("agent_id")
-    launch_agent.add_argument("--workspace", default=".")
+    launch_agent.add_argument("--workspace", type=_caller_path, default=".")
     launch_agent.add_argument("--task", default="Start an interactive protected agent session.")
     launch_agent.add_argument("--no-live", action="store_true")
     launch_agent.add_argument("--no-canary-drill", action="store_true")
-    launch_agent.add_argument("--json", action="store_true", help="Print errors as JSON (for scripts) instead of a plain message.")
+    launch_agent.add_argument("--preview", action="store_true", help="Check the workspace and show the plan without copying it or starting an agent.")
+    launch_agent.add_argument("--json", action="store_true", help="Print launch errors or --preview output as JSON.")
+    launch_agent.add_argument("--allow-host", action="append", metavar="HOST", help="Require macOS network enforcement. Repeat for each exact hostname. Can only narrow CNA_EGRESS_ALLOW.")
     launch_agent.add_argument("--allow-unsandboxed", action="store_true", help="On macOS, run policy-only if the OS sandbox can't be applied (recorded in the session) instead of refusing.")
     preflight_agent = agents_sub.add_parser("preflight")
     preflight_agent.add_argument("agent_id")
     prepare_agent = agents_sub.add_parser("prepare")
     prepare_agent.add_argument("agent_id")
-    prepare_agent.add_argument("--workspace", required=True)
+    prepare_agent.add_argument("--workspace", type=_caller_path, required=True)
     prepare_agent.add_argument("--policy", default=None)
     prepare_agent.add_argument("--confirm", action="store_true")
 
@@ -212,7 +220,7 @@ def main(argv: list[str] | None = None) -> None:
     report_sub = report.add_subparsers(dest="report_command", required=True)
     report_proof = report_sub.add_parser("proof", help="Export Markdown and JSON proof artifacts for a path.")
     report_proof.add_argument("path_key")
-    report_proof.add_argument("--out", default=".cna/reports")
+    report_proof.add_argument("--out", type=_caller_path, help="Output folder relative to the caller. Defaults to the runtime’s .cna/reports.")
     report_proof.add_argument("--no-raw-json", action="store_true")
 
     blast_radius = subcommands.add_parser("blast-radius", help="Show agent session blast radius.")

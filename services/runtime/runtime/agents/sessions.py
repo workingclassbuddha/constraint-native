@@ -64,12 +64,13 @@ class SessionSetupMixin:
         launched_from: str,
         grant_max_calls: int,
         interactive: bool,
+        allowed_hosts: tuple[str, ...] = (),
     ) -> _AgentSessionSetup:
         # The copy itself refuses unsafe links before writing anything, so no extra scan here.
         workspace = self._checked_workspace(profile.workspace, scan=False)
         self._assert_signing_key_isolated(workspace)
 
-        preflight = self.hermes_preflight() if manifest.adapter == "hermes-cli" else None
+        preflight = self.hermes_preflight(probe_version=False) if manifest.adapter == "hermes-cli" else None
         canaries = _canary_values() if profile.canaryDrill or manifest.adapter == "hermes-cli" else {}
         mcp_adapters = {name for name, adapter in ADAPTERS.items() if adapter.uses_managed_mcp_gateway}
         if not interactive:
@@ -120,15 +121,17 @@ class SessionSetupMixin:
         ).start()
         self._brokers[session.sessionId] = broker
         egress: EgressProxy | None = None
-        allowed_hosts = [host.strip() for host in os.getenv("CNA_EGRESS_ALLOW", "").split(",") if host.strip()]
         if interactive and allowed_hosts:
-            egress = EgressProxy(self.store, path_key, allowed_hosts, subject=f"agent:{manifest.agentId}", canaries=canaries).start()
+            try:
+                egress = EgressProxy(self.store, path_key, list(allowed_hosts), subject=f"agent:{manifest.agentId}", canaries=canaries).start()
+            except OSError as exc:
+                self._stop_broker(session.sessionId)
+                raise AgentGatewayError("Could not start the network proxy. Launch cancelled.") from exc
             self._egress[session.sessionId] = egress
-            note = (
-                f"Proxy env points the agent at a per-session egress broker allowing only: {', '.join(allowed_hosts)}. "
-                "Advisory until the OS sandbox blocks direct connections: a process can ignore proxy settings."
-            )
-            session = session.model_copy(update={"containment": (session.containment or adapter_containment(manifest.adapter)).model_copy(update={"network": "proxy-allowlist-advisory", "basis": [*(session.containment.basis if session.containment else []), note]})})
+            note = "Configured proxy hosts: " + ", ".join(allowed_hosts) + "."
+            current = session.containment or adapter_containment(manifest.adapter)
+            advisory = current.model_copy(update={"network": "proxy-allowlist-advisory", "basis": [*current.basis, note]})
+            session = session.model_copy(update={"containment": advisory})
 
         managed_home = None
         managed_config = None
@@ -153,7 +156,7 @@ class SessionSetupMixin:
         )
         self.store.save_agent_session(session)
         if interactive:
-            self._append_interactive_launch_events(session, manifest, workspace, capsule_workspace, grant)
+            self._append_interactive_launch_events(session, manifest, workspace, capsule_workspace, grant, allowed_hosts)
         else:
             self._append_agent_launch_events(session, manifest, profile, workspace, capsule_workspace, grant)
 
@@ -201,6 +204,7 @@ class SessionSetupMixin:
             home=home,
             state_dir=default_state_dir(),
             repo_root=self.workspace_root,
+            source_workspace=setup.workspace,
             # The MCP relay runs inside the sandbox: it needs the runtime source and Python, nothing else of the repo.
             read_prefixes=[runtime_src, Path(sys.prefix), Path(sys.base_prefix), *agent_sandbox.agent_install_prefixes(command[0], home)],
             broker_socket=setup.broker.socket_path if setup.broker else None,
@@ -225,7 +229,13 @@ class SessionSetupMixin:
                 type=PathEventType.POLICY_DECISION,
                 subject=f"agent:{manifest.agentId}",
                 action="interactive:sandbox:profile",
-                data={"profileSha256": digest, "profileVersion": agent_sandbox.PROFILE_VERSION, "profilePath": str(profile_path), "networkDenied": setup.egress is not None},
+                data={
+                    "profileSha256": digest,
+                    "profileVersion": agent_sandbox.PROFILE_VERSION,
+                    "profilePath": str(profile_path),
+                    "networkDenied": setup.egress is not None,
+                    "allowedHosts": setup.egress.allowed_hosts if setup.egress else [],
+                },
             )
         )
         containment = session.containment or adapter_containment(manifest.adapter)
@@ -274,11 +284,15 @@ class SessionSetupMixin:
             raise AgentGatewayError(f"workspace not found: {workspace}")
         self._assert_safe_workspace(workspace)
         if scan:
-            try:
-                plan_copy(workspace, ignored_dirs=CAPSULE_IGNORED_DIRS)
-            except ValueError as exc:
-                raise AgentGatewayError(str(exc)) from exc
+            self._workspace_plan(workspace)
         return workspace
+
+    @staticmethod
+    def _workspace_plan(workspace: Path):
+        try:
+            return plan_copy(workspace, ignored_dirs=CAPSULE_IGNORED_DIRS)
+        except (OSError, ValueError) as exc:
+            raise AgentGatewayError(str(exc)) from exc
 
     def _assert_safe_workspace(self, workspace: Path) -> None:
         """Refuse a workspace that would copy the user's private files into the capsule.
@@ -391,6 +405,7 @@ class SessionSetupMixin:
         workspace: Path,
         capsule_workspace: Path,
         grant: CapabilityGrant,
+        allowed_hosts: tuple[str, ...],
     ) -> None:
         launch_decision = sign_policy_decision(
             PolicyDecision(
@@ -412,6 +427,7 @@ class SessionSetupMixin:
                 policyDecision=launch_decision,
                 data={
                     "adapter": manifest.adapter,
+                    "requestedProxyHosts": list(allowed_hosts),
                     "executable": manifest.executable,
                     "workspace": str(workspace),
                     "capsulePath": str(capsule_workspace),
