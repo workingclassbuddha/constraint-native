@@ -9,6 +9,7 @@ import re
 import sys
 import threading
 import time
+from dataclasses import asdict
 
 from ..agents import AgentGateway, AgentGatewayError
 from ..approvals import ApprovalRequired, approval_required_response, approve_immediately
@@ -123,28 +124,24 @@ def _launch_interactive_agent(gateway: AgentGateway, args: argparse.Namespace) -
         os.environ.setdefault("CNA_ENABLE_LIVE_CLAUDE", "1")
     elif agent_id in {"openclaw"}:
         os.environ.setdefault("CNA_ENABLE_LIVE_OPENCLAW", "1")
-    if sys.stdin.isatty() and sys.stdout.isatty():
-        gateway.run_attached_interactive_session(
-            agent_id,
-            InteractiveAgentStartRequest(
-                workspace=args.workspace,
-                task=args.task,
-                useLiveModel=not args.no_live,
-                canaryDrill=not args.no_canary_drill,
-                allowUnsandboxed=args.allow_unsandboxed,
-            ),
-        )
-        return
-    result = gateway.start_interactive_session(
-        agent_id,
-        InteractiveAgentStartRequest(
-            workspace=args.workspace,
-            task=args.task,
-            useLiveModel=not args.no_live,
-            canaryDrill=not args.no_canary_drill,
-            allowUnsandboxed=args.allow_unsandboxed,
-        ),
+    request = InteractiveAgentStartRequest(
+        workspace=args.workspace,
+        task=args.task,
+        useLiveModel=not args.no_live,
+        canaryDrill=not args.no_canary_drill,
+        allowUnsandboxed=args.allow_unsandboxed,
+        allowedHosts=args.allow_host,
     )
+    if args.preview:
+        preview = gateway.preview_interactive_session(agent_id, request)
+        print(json.dumps(asdict(preview), indent=2) if args.json else preview.describe())
+        if not preview.executableFound:
+            raise SystemExit(1)
+        return
+    if sys.stdin.isatty() and sys.stdout.isatty():
+        gateway.run_attached_interactive_session(agent_id, request)
+        return
+    result = gateway.start_interactive_session(agent_id, request)
     session_id = result.session.sessionId
     print(f"Protected {result.session.agentId} session started: {session_id}", flush=True)
     print(f"Capsule workspace: {result.session.capsulePath}", flush=True)

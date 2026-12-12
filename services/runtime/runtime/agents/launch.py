@@ -1,0 +1,77 @@
+"""Per-launch network selection and the local launch preview. Never change the parent environment."""
+
+from __future__ import annotations
+
+import os
+import re
+from dataclasses import dataclass
+
+from .. import agent_sandbox
+from ..egress import host_allowed
+from .errors import AgentGatewayError
+
+
+_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
+
+
+def _exact_hostname(value: str) -> str:
+    host = value.strip().removesuffix(".")
+    if host.isascii() and len(host) <= 253:
+        labels = host.lower().split(".")
+        if not labels[-1].isdigit() and all(_LABEL.fullmatch(label) for label in labels):
+            return ".".join(labels)
+    raise AgentGatewayError("Use one exact hostname per --allow-host, without a URL, port, IP address or wildcard.")
+
+
+def launch_hosts(requested: list[str] | None, allow_unsandboxed: bool) -> tuple[str, ...]:
+    """An explicit host list is a requirement. Environment-only settings retain their original semantics."""
+    configured = [host.strip() for host in os.getenv("CNA_EGRESS_ALLOW", "").split(",") if host.strip()]
+    if requested is None:
+        return tuple(configured)
+    if not requested:
+        raise AgentGatewayError("An explicit allowlist needs at least one hostname.")
+    if allow_unsandboxed:
+        raise AgentGatewayError("--allow-host requires a sandbox. Remove --allow-unsandboxed.")
+    hosts = tuple(dict.fromkeys(_exact_hostname(host) for host in requested))
+    if configured and not all(host_allowed(host, configured) for host in hosts):
+        raise AgentGatewayError("The requested hosts must be a subset of CNA_EGRESS_ALLOW.")
+    if not agent_sandbox.macos_sandbox_expected() or not agent_sandbox.sandbox_exec_path():
+        raise AgentGatewayError("--allow-host requires the macOS sandbox. This system cannot enforce the list.")
+    return hosts
+
+
+@dataclass(frozen=True)
+class LaunchPreview:
+    agent: str
+    workspace: str
+    files: int
+    links: int
+    envFiles: int
+    executableFound: bool
+    sandbox: str
+    network: str
+    allowedHosts: tuple[str, ...]
+    nativeTools: str
+
+    def describe(self) -> str:
+        def safe(value: str) -> str:
+            return value if value.isprintable() else ascii(value)
+
+        def count(n: int, noun: str) -> str:
+            return f"{n} {noun}" if n == 1 else f"{n} {noun}s"
+
+        lines = [
+            f"Launch preview  |  {safe(self.agent)}",
+            f"  Source        {safe(self.workspace)}",
+            f"  Copy plan     {count(self.files, 'file')}, {count(self.links, 'link')}",
+            f"  Agent binary  {'Found' if self.executableFound else 'Missing. Install the agent before launching.'}",
+            f"  Sandbox       {self.sandbox}",
+            f"  Network       {self.network}",
+            f"  Native tools  {self.nativeTools}",
+        ]
+        if self.allowedHosts:
+            lines.append("  Proxy hosts   " + ", ".join(safe(host) for host in self.allowedHosts))
+        if self.envFiles:
+            lines.append(f"  Warning       {count(self.envFiles, 'environment file')} would be copied. Check .env and .env.* for secrets first.")
+        lines.append("No agent started or files copied. Sandbox enforcement is checked at launch.")
+        return "\n".join(lines)
