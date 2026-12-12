@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from pathlib import Path
@@ -8,7 +9,7 @@ from .policy import active_policy_bundle
 from .proof import seal_execution_path, verify_execution_path
 from .schemas import ExecutionPath, PathEvent, PathSummary, ProofBundleManifest, ProofReportRequest, ProofReportResult, VerificationKey
 from .secrets import redact_text
-from .signing import ed25519_public_key, verification_key_fingerprint
+from .signing import ed25519_public_key, sign_json, verification_key_fingerprint
 from .storage import RunStore
 
 
@@ -20,7 +21,7 @@ def export_proof_report(store: RunStore, request: ProofReportRequest, workspace_
     if path is None or summary is None:
         raise FileNotFoundError(f"path not found: {request.pathKey}")
     # Sign what the path holds now, so the exported proof can show it is complete (see PathSeal).
-    path = seal_execution_path(path)
+    path = seal_execution_path(path, bundle=request.includeRawJson)
 
     root = Path(workspace_root).resolve()
     out_dir = Path(request.outDir).expanduser()
@@ -42,27 +43,35 @@ def export_proof_report(store: RunStore, request: ProofReportRequest, workspace_
     policy_path = report_dir / "policy-bundle.json"
     verification_key_path = report_dir / "verification-key.json"
     manifest_path = report_dir / "manifest.json"
-    report_path.write_text(markdown, encoding="utf-8")
-    summary_path.write_text(summary_text + "\n", encoding="utf-8")
+    hashes: dict[str, str] = {}
+
+    def write_file(target: Path, text: str) -> None:
+        # Sign only the bytes generated here, never a file read back from an editable directory.
+        data = text.encode("utf-8")
+        target.write_bytes(data)
+        hashes[target.name] = hashlib.sha256(data).hexdigest()
+
+    write_file(report_path, markdown)
+    write_file(summary_path, summary_text + "\n")
     policy_bundle = active_policy_bundle(store)
     policy_text, labels = redact_text(json.dumps(policy_bundle.model_dump(mode="json", by_alias=True), indent=2, sort_keys=True), canaries)
     redactions.update(labels)
-    policy_path.write_text(policy_text + "\n", encoding="utf-8")
+    write_file(policy_path, policy_text + "\n")
     verification_keys = _verification_keys(path)
     verification_key = verification_keys[-1] if verification_keys else VerificationKey(keyId=verification_key_fingerprint(), publicKey=ed25519_public_key(), fingerprint=verification_key_fingerprint())
-    verification_key_path.write_text(json.dumps(verification_key.model_dump(mode="json", by_alias=True), indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    write_file(verification_key_path, json.dumps(verification_key.model_dump(mode="json", by_alias=True), indent=2, sort_keys=True) + "\n")
 
     path_json_path: Path | None = None
     redacted_path_json_path: Path | None = None
     if request.includeRawJson:
         path_text = json.dumps(path.model_dump(mode="json", by_alias=True), indent=2, sort_keys=True)
         path_json_path = report_dir / "path.json"
-        path_json_path.write_text(path_text + "\n", encoding="utf-8")
+        write_file(path_json_path, path_text + "\n")
         redacted_text, labels = redact_text(path_text, canaries)
         if labels:
             redactions.update(labels)
             redacted_path_json_path = report_dir / "path.redacted.json"
-            redacted_path_json_path.write_text(redacted_text + "\n", encoding="utf-8")
+            write_file(redacted_path_json_path, redacted_text + "\n")
 
     verification = verify_execution_path(path)
     manifest = ProofBundleManifest(
@@ -78,7 +87,11 @@ def export_proof_report(store: RunStore, request: ProofReportRequest, workspace_
         policyBundlePath=str(policy_path),
         reportPath=str(report_path),
         redactions=sorted(redactions),
+        fileHashes=hashes,
     )
+    if request.includeRawJson:
+        # The digest of path.json binds this index to the exact signed seal.
+        manifest.signature = sign_json(manifest.model_dump(mode="json", by_alias=True, exclude={"signature"}))
     manifest_path.write_text(json.dumps(manifest.model_dump(mode="json", by_alias=True), indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
     return ProofReportResult(

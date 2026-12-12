@@ -10,11 +10,13 @@ Trust model:
 * The chain alone can't show completeness: dropping the last events and recomputing the unsigned ``rootHash``
   leaves a valid chain. Exported proofs therefore carry a signed seal (``PathSeal``) over the event count, root
   hash, last signature, run status and timestamps. A proof file without a seal is rejected; a sealed one reports
-  ``complete=True``.
+  ``complete=True``. Version 2 seals also require a signed file manifest when verifying a directory or report.
+  A standalone path authenticates only the record. ``verifiedFiles`` names the files actually authenticated.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 from typing import Any
@@ -31,6 +33,7 @@ from .signing import (
 )
 
 MIN_FINGERPRINT_HEX = 16
+BUNDLE_FILES = frozenset({"path.json", "report.md", "summary.json", "policy-bundle.json", "verification-key.json"})
 
 
 # path.json fields no signature covers: they come from the run record, not the signed event chain. A "valid"
@@ -42,10 +45,11 @@ def _root_hash(path: ExecutionPath) -> str | None:
     return sha256_json([event.signature for event in path.events]) if path.events else None
 
 
-def seal_execution_path(path: ExecutionPath) -> ExecutionPath:
+def seal_execution_path(path: ExecutionPath, *, bundle: bool = False) -> ExecutionPath:
     """Return ``path`` with a seal signed by the local trust key over what it holds right now."""
     public_key = ed25519_public_key()
     seal = PathSeal(
+        version=2 if bundle else 1,
         runId=path.runId,
         pathId=path.pathId,
         eventCount=len(path.events),
@@ -75,6 +79,8 @@ def _seal_problem(path: ExecutionPath, trusted_by_fingerprint: dict[str, str]) -
     payload = seal.model_dump(mode="json", by_alias=True, exclude={"signature"})
     if not verify_json_signature(payload, seal.signature, public_key=seal.verificationPublicKey):
         return "seal signature invalid"
+    if seal.version not in (1, 2):
+        return "unsupported proof seal version"
     if seal.runId != path.runId or seal.pathId != path.pathId:
         return "seal belongs to a different path"
     if seal.eventCount != len(path.events):
@@ -233,35 +239,85 @@ def verify_proof_file(
     trusted_keys: list[str] | None = None,
     trusted_fingerprints: list[str] | None = None,
 ) -> ProofVerificationResult:
-    proof_path = Path(path).expanduser().resolve()
+    proof_path = Path(path).expanduser().absolute()
+    if proof_path.name == "report.md" and not proof_path.is_dir():
+        proof_path = proof_path.parent
     if proof_path.is_dir():
         manifest_path = proof_path / "manifest.json"
-        if not manifest_path.exists():
-            return ProofVerificationResult(valid=False, reason="proof bundle manifest not found", tampered=True)
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        exported_path = ExecutionPath.model_validate_json((proof_path / "path.json").read_text(encoding="utf-8"))
+        record_path = proof_path / "path.json"
+        for source in (manifest_path, record_path):
+            if source.is_symlink() or not source.is_file():
+                return ProofVerificationResult(valid=False, reason=f"missing or unsafe proof file: {source.name}", tampered=True)
+        try:
+            manifest = json.loads(manifest_path.read_bytes())
+            path_bytes = record_path.read_bytes()
+            exported_path = ExecutionPath.model_validate_json(path_bytes)
+        except (ValueError, OSError):
+            return ProofVerificationResult(valid=False, reason="cannot read proof manifest or path", tampered=True)
+        if not isinstance(manifest, dict):
+            return ProofVerificationResult(valid=False, reason="invalid proof manifest", tampered=True)
         keys = _resolve_trusted_keys(exported_path, proof_path, trusted_keys, trusted_fingerprints)
         if keys == [] and (trusted_keys or trusted_fingerprints):
             return _no_matching_pin(exported_path)
-        result = verify_execution_path(exported_path, trusted_keys=keys)
+        result = _require_seal(verify_execution_path(exported_path, trusted_keys=keys))
         if not result.valid:
             return result
         root_hash = manifest.get("rootHash")
         if not root_hash:
-            return result.model_copy(update={"valid": False, "reason": "proof bundle manifest has no rootHash", "tampered": True, "keyPinned": False, "publicVerifiable": False})
+            return _bundle_failure(result, "proof bundle manifest has no rootHash")
         if sha256_json([event.signature for event in exported_path.events]) != root_hash:
-            return result.model_copy(update={"valid": False, "reason": "proof bundle root hash does not match manifest", "tampered": True, "keyPinned": False, "publicVerifiable": False})
-        return _require_seal(result)
-    if proof_path.name == "report.md":
-        return verify_proof_file(proof_path.parent, trusted_keys, trusted_fingerprints)
+            return _bundle_failure(result, "proof bundle root hash does not match manifest")
+        seal = exported_path.seal
+        assert seal is not None
+        if seal.version == 1:
+            if "fileHashes" in manifest or "signature" in manifest:
+                return _bundle_failure(result, "legacy seal cannot authenticate a signed file manifest")
+            return _record_only(result, "path.json")
+        return _verify_files(proof_path, manifest, path_bytes, seal, result)
     payload = json.loads(proof_path.read_text(encoding="utf-8"))
     if "events" in payload:
         exported_path = ExecutionPath.model_validate(payload)
         keys = _resolve_trusted_keys(exported_path, None, trusted_keys, trusted_fingerprints)
         if keys == [] and (trusted_keys or trusted_fingerprints):
             return _no_matching_pin(exported_path)
-        return _require_seal(verify_execution_path(exported_path, trusted_keys=keys))
+        result = _require_seal(verify_execution_path(exported_path, trusted_keys=keys))
+        return _record_only(result, proof_path.name) if result.valid else result
     return ProofVerificationResult(valid=False, reason="unsupported proof file shape", tampered=True)
+
+
+def _record_only(result: ProofVerificationResult, name: str) -> ProofVerificationResult:
+    return result.model_copy(update={"verifiedFiles": [name], "reason": result.reason + ". Only the record was verified. Supporting files were not checked."})
+
+
+def _bundle_failure(result: ProofVerificationResult, reason: str) -> ProofVerificationResult:
+    return result.model_copy(update={"valid": False, "reason": reason, "tampered": True, "complete": False, "keyPinned": False, "publicVerifiable": False})
+
+
+def _verify_files(directory: Path, manifest: dict[str, Any], path_bytes: bytes, seal: PathSeal, result: ProofVerificationResult) -> ProofVerificationResult:
+    """Verify the signed index with the pinned seal key. Never follow paths supplied in the manifest."""
+    signature = manifest.pop("signature", None)
+    if not isinstance(signature, str) or signature_algorithm(signature) != "ed25519" or not verify_json_signature(manifest, signature, public_key=seal.verificationPublicKey):
+        return _bundle_failure(result, "proof manifest signature missing or invalid")
+    hashes = manifest.get("fileHashes")
+    expected = set(BUNDLE_FILES)
+    if manifest.get("pathRedactedJsonPath") is not None:
+        expected.add("path.redacted.json")
+    if not isinstance(hashes, dict) or set(hashes) != expected:
+        return _bundle_failure(result, "unexpected proof manifest file list")
+    if hashes["path.json"] != hashlib.sha256(path_bytes).hexdigest():
+        return _bundle_failure(result, "proof file hash mismatch: path.json")
+    for name in sorted(expected - {"path.json"}):
+        source = directory / name
+        if source.is_symlink() or not source.is_file():
+            return _bundle_failure(result, f"missing or unsafe proof file: {name}")
+        try:
+            with source.open("rb") as stream:
+                digest = hashlib.file_digest(stream, "sha256").hexdigest()
+        except OSError:
+            return _bundle_failure(result, f"cannot read proof file: {name}")
+        if hashes[name] != digest:
+            return _bundle_failure(result, f"proof file hash mismatch: {name}")
+    return result.model_copy(update={"verifiedFiles": sorted(expected | {"manifest.json"}), "reason": result.reason + ". Signed manifest and listed files verified."})
 
 
 def _require_seal(result: ProofVerificationResult) -> ProofVerificationResult:
@@ -298,11 +354,11 @@ def _resolve_trusted_keys(
 
 def _bundle_key_candidates(bundle_dir: Path) -> list[str]:
     key_json = bundle_dir / "verification-key.json"
-    if not key_json.exists():
+    if key_json.is_symlink() or not key_json.is_file():
         return []
     try:
         data: Any = json.loads(key_json.read_text(encoding="utf-8"))
-    except json.JSONDecodeError:
+    except (OSError, ValueError):
         return []
     key = data.get("publicKey") if isinstance(data, dict) else None
     return [key] if isinstance(key, str) else []
