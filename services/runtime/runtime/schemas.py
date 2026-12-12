@@ -511,7 +511,7 @@ class ContainmentCapabilities(APIModel):
     nativeToolsGoverned: bool | None = None
     fsRead: Literal["gateway-only", "capsule-and-system", "unrestricted", "unknown"] = "unknown"
     fsWrite: Literal["none", "capsule-only", "agent-sandbox-blocked", "unrestricted", "unknown"] = "unknown"
-    network: Literal["none-via-tools", "agent-sandbox-blocked", "proxy-allowlist", "proxy-allowlist-advisory", "unrestricted", "unknown"] = "unknown"
+    network: Literal["none-via-tools", "agent-sandbox-blocked", "proxy-allowlist", "proxy-allowlist-advisory", "offline", "unrestricted", "unknown"] = "unknown"
     osSandbox: Literal["none", "macos-sandbox", "see-containment-report"] = "none"
     basis: list[str] = Field(default_factory=list)
 
@@ -750,6 +750,8 @@ class InteractiveAgentStartRequest(APIModel):
     allowUnsandboxed: bool = False
     # Explicit hosts always require OS enforcement and can only narrow the environment allowlist.
     allowedHosts: list[str] | None = None
+    offline: bool = False
+    includeEnvFiles: bool = False
 
 
 class InteractiveAgentInputRequest(APIModel):

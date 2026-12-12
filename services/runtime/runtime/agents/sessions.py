@@ -51,6 +51,13 @@ class _AgentSessionSetup:
     canaries: dict[str, str]
     broker: "SessionBroker | None" = None
     egress: "EgressProxy | None" = None
+    offline: bool = False
+    include_env_files: bool = False
+    excluded_env_files: int = 0
+
+    @property
+    def private_tmp(self) -> Path:
+        return self.capsule_workspace.parent / "tmp"
 
 
 
@@ -65,12 +72,14 @@ class SessionSetupMixin:
         grant_max_calls: int,
         interactive: bool,
         allowed_hosts: tuple[str, ...] = (),
+        offline: bool = False,
+        include_env_files: bool = False,
     ) -> _AgentSessionSetup:
         # The copy itself refuses unsafe links before writing anything, so no extra scan here.
         workspace = self._checked_workspace(profile.workspace, scan=False)
         self._assert_signing_key_isolated(workspace)
 
-        preflight = self.hermes_preflight(probe_version=False) if manifest.adapter == "hermes-cli" else None
+        preflight = self.hermes_preflight(probe_version=False, offline=offline) if manifest.adapter == "hermes-cli" else None
         canaries = _canary_values() if profile.canaryDrill or manifest.adapter == "hermes-cli" else {}
         mcp_adapters = {name for name, adapter in ADAPTERS.items() if adapter.uses_managed_mcp_gateway}
         if not interactive:
@@ -95,7 +104,7 @@ class SessionSetupMixin:
         )
         path_key = f"agent_{session.sessionId}"
         capsule_workspace = self._session_dir(session.sessionId) / "workspace"
-        self._prepare_capsule(workspace, capsule_workspace)
+        excluded_env_files = self._prepare_capsule(workspace, capsule_workspace, exclude_env_files=interactive and not include_env_files)
         if canaries:
             _seed_canaries(capsule_workspace, canaries)
 
@@ -118,6 +127,7 @@ class SessionSetupMixin:
             workspace=capsule_workspace,
             source=_broker_source(manifest, profile, interactive),
             canaries=canaries,
+            offline=offline,
         ).start()
         self._brokers[session.sessionId] = broker
         egress: EgressProxy | None = None
@@ -156,7 +166,10 @@ class SessionSetupMixin:
         )
         self.store.save_agent_session(session)
         if interactive:
-            self._append_interactive_launch_events(session, manifest, workspace, capsule_workspace, grant, allowed_hosts)
+            self._append_interactive_launch_events(
+                session, manifest, workspace, capsule_workspace, grant, allowed_hosts,
+                offline=offline, include_env_files=include_env_files, excluded_env_files=excluded_env_files,
+            )
         else:
             self._append_agent_launch_events(session, manifest, profile, workspace, capsule_workspace, grant)
 
@@ -171,6 +184,9 @@ class SessionSetupMixin:
             canaries=canaries,
             broker=broker,
             egress=egress,
+            offline=offline,
+            include_env_files=include_env_files,
+            excluded_env_files=excluded_env_files,
         )
 
     def _apply_agent_sandbox(self, setup: "_AgentSessionSetup", manifest: AgentManifest, command: list[str], allow_unsandboxed: bool) -> tuple[list[str], AgentSession]:
@@ -205,6 +221,8 @@ class SessionSetupMixin:
             state_dir=default_state_dir(),
             repo_root=self.workspace_root,
             source_workspace=setup.workspace,
+            private_tmp=setup.private_tmp,
+            offline=setup.offline,
             # The MCP relay runs inside the sandbox: it needs the runtime source and Python, nothing else of the repo.
             read_prefixes=[runtime_src, Path(sys.prefix), Path(sys.base_prefix), *agent_sandbox.agent_install_prefixes(command[0], home)],
             broker_socket=setup.broker.socket_path if setup.broker else None,
@@ -213,7 +231,7 @@ class SessionSetupMixin:
         try:
             profile_text = agent_sandbox.build_agent_profile(spec)
         except agent_sandbox.SandboxUnavailable as exc:
-            return unsandboxed(f"network rules unavailable ({exc})")
+            return unsandboxed(f"profile rules unavailable ({exc})")
         profile_path = self._session_dir(session.sessionId) / "agent.sb"
         profile_path.parent.mkdir(parents=True, exist_ok=True)
         profile_path.write_text(profile_text, encoding="utf-8")
@@ -221,7 +239,7 @@ class SessionSetupMixin:
         if not ok:
             return unsandboxed(f"sandbox-exec rejected the generated profile ({detail or 'no detail'})")
         digest = hashlib.sha256(profile_text.encode("utf-8")).hexdigest()
-        network = "proxy-allowlist" if setup.egress is not None else None
+        network = "offline" if setup.offline else "proxy-allowlist" if setup.egress is not None else None
         self.store.append_path_event(
             PathEvent(
                 runId=setup.path_key,
@@ -233,15 +251,19 @@ class SessionSetupMixin:
                     "profileSha256": digest,
                     "profileVersion": agent_sandbox.PROFILE_VERSION,
                     "profilePath": str(profile_path),
-                    "networkDenied": setup.egress is not None,
+                    "networkDenied": network is not None,
+                    "networkMode": network or "open",
+                    "privateTemp": True,
                     "allowedHosts": setup.egress.allowed_hosts if setup.egress else [],
                 },
             )
         )
         containment = session.containment or adapter_containment(manifest.adapter)
         basis = [note for note in containment.basis if not note.startswith("No OS sandbox wraps")]
-        basis.append(f"macOS sandbox ({agent_sandbox.PROFILE_VERSION}, sha256 {digest[:16]}…): reads of $HOME and the repo denied except the capsule, managed home and the agent's install dirs; writes only to the session, temp and /dev; secrets re-denied.")
-        if network:
+        basis.append(f"macOS sandbox ({agent_sandbox.PROFILE_VERSION}, sha256 {digest[:16]}…): reads of $HOME and the repo denied except the capsule, managed home and the agent's install dirs; writes limited to session directories and /dev. Shared macOS temp files are restricted.")
+        if setup.offline:
+            basis.append("Offline. Only the local MCP broker socket is allowed. Upstream MCP servers are disabled.")
+        elif network:
             basis.append("Direct network denied by the sandbox; only the MCP broker socket and the egress proxy are reachable, so the proxy allowlist is enforced.")
         update: dict[str, object] = {
             "osSandbox": "macos-sandbox",
@@ -288,9 +310,9 @@ class SessionSetupMixin:
         return workspace
 
     @staticmethod
-    def _workspace_plan(workspace: Path):
+    def _workspace_plan(workspace: Path, *, exclude_env_files: bool = False, excluded_env: list[Path] | None = None):
         try:
-            return plan_copy(workspace, ignored_dirs=CAPSULE_IGNORED_DIRS)
+            return plan_copy(workspace, ignored_dirs=CAPSULE_IGNORED_DIRS, exclude_env_files=exclude_env_files, excluded_env=excluded_env)
         except (OSError, ValueError) as exc:
             raise AgentGatewayError(str(exc)) from exc
 
@@ -406,6 +428,10 @@ class SessionSetupMixin:
         capsule_workspace: Path,
         grant: CapabilityGrant,
         allowed_hosts: tuple[str, ...],
+        *,
+        offline: bool,
+        include_env_files: bool,
+        excluded_env_files: int,
     ) -> None:
         launch_decision = sign_policy_decision(
             PolicyDecision(
@@ -428,6 +454,9 @@ class SessionSetupMixin:
                 data={
                     "adapter": manifest.adapter,
                     "requestedProxyHosts": list(allowed_hosts),
+                    "offline": offline,
+                    "includeEnvFiles": include_env_files,
+                    "excludedEnvFiles": excluded_env_files,
                     "executable": manifest.executable,
                     "workspace": str(workspace),
                     "capsulePath": str(capsule_workspace),
@@ -456,13 +485,18 @@ class SessionSetupMixin:
             path = self.workspace_root / path
         return path.resolve()
 
-    def _prepare_capsule(self, workspace: Path, capsule_workspace: Path) -> None:
+    def _prepare_capsule(self, workspace: Path, capsule_workspace: Path, *, exclude_env_files: bool = False) -> int:
+        excluded_env: list[Path] = []
         if capsule_workspace.exists():
             shutil.rmtree(capsule_workspace)
         try:
-            safe_copy_tree(workspace, capsule_workspace, ignored_dirs=CAPSULE_IGNORED_DIRS)
-        except ValueError as exc:
+            safe_copy_tree(
+                workspace, capsule_workspace, ignored_dirs=CAPSULE_IGNORED_DIRS,
+                exclude_env_files=exclude_env_files, excluded_env=excluded_env,
+            )
+        except (OSError, ValueError) as exc:
             raise AgentGatewayError(str(exc)) from exc
         if not (capsule_workspace / "README.md").exists():
             (capsule_workspace / "README.md").write_text("Constraint Native governed agent capsule.\n", encoding="utf-8")
+        return len(excluded_env)
 
