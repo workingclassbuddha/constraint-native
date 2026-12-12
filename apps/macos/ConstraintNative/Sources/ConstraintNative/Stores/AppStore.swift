@@ -44,6 +44,7 @@ final class AppStore: ObservableObject {
   @Published var interactiveSession: InteractiveAgentSessionResult?
   @Published var interactiveInput = ""
   @Published var interactiveRunning = false
+  @Published var launchNetwork = TerminalNetworkSettings()
   @Published var terminalLaunchPending: String?
   @Published var terminalLaunchStartedAt: Date?
   @Published var agentSessions: [String: [AgentSession]] = [:]
@@ -423,11 +424,19 @@ final class AppStore: ObservableObject {
     await runHermesFirewall(confirm: true)
   }
 
+  var launchNetworkIssue: String? {
+    launchNetwork.validationIssue(usesTerminal: shouldLaunchInExternalTerminal(selectedSetupAgentId))
+  }
+
   func launchInteractiveAgent(_ agentId: String) async {
     interactiveRunning = true
     let normalized = normalizedAgentId(agentId)
     selectedSetupAgentId = normalized
     defer { interactiveRunning = false }
+    if let issue = launchNetworkIssue {
+      statusMessage = issue
+      return
+    }
     if shouldLaunchInExternalTerminal(normalized) {
       openProtectedSessionInTerminal(agentId: normalized)
       return
@@ -488,9 +497,12 @@ final class AppStore: ObservableObject {
 
   func openProtectedSessionInTerminal(agentId explicitAgentId: String? = nil) {
     let agentId = normalizedAgentId(explicitAgentId ?? interactiveSession?.session.agentId ?? selectedSetupAgentId)
-    let repo = runtimeRoot().path
-    let workspace = agentRunWorkspace
-    let command = "cd \(shellQuote(repo)) && ./bin/constraint-native launch \(shellQuote(agentId)) --workspace \(shellQuote(workspace))"
+    guard let command = Self.terminalLaunchCommand(
+      repo: runtimeRoot().path, agentId: agentId, workspace: agentRunWorkspace, network: launchNetwork
+    ) else {
+      statusMessage = "Check the allowed hosts in Quick Launch."
+      return
+    }
     let script = "tell application \"Terminal\" to do script \(Self.appleScriptStringLiteral(command))"
     let process = Process()
     process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
@@ -499,12 +511,13 @@ final class AppStore: ObservableObject {
     // instead of waiting forever for a session that will never register.
     let errorPipe = Pipe()
     process.standardError = errorPipe
+    let launchedAt = Date()
     process.terminationHandler = { [weak self] finished in
       guard finished.terminationStatus != 0 else { return }
       let detail = String(data: errorPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)?
         .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
       Task { @MainActor in
-        guard let self else { return }
+        guard let self, self.terminalLaunchStartedAt == launchedAt else { return }
         self.appendRuntimeLog("Terminal handoff failed (osascript exit \(finished.terminationStatus)): \(detail)")
         self.cancelTerminalLaunchPending()
         self.statusMessage = detail.contains("-1743")
@@ -512,14 +525,13 @@ final class AppStore: ObservableObject {
           : "Could not open Terminal: \(detail.isEmpty ? "osascript exit \(finished.terminationStatus)" : detail)"
       }
     }
-    let launchedAt = Date()
     do {
       try process.run()
       interactiveSession = nil
       latestAgentRunResult = nil
       terminalLaunchPending = agentId
       terminalLaunchStartedAt = launchedAt
-      statusMessage = "Opened protected \(agentId) session in Terminal"
+      statusMessage = "Waiting for \(agentId) to start in Terminal"
       Task { await pollForTerminalSession() }
     } catch {
       handle(error)
@@ -531,23 +543,25 @@ final class AppStore: ObservableObject {
     terminalLaunchStartedAt = nil
   }
 
-  private func shouldLaunchInExternalTerminal(_ agentId: String) -> Bool {
-    ["hermes", "codex-cli", "claude-code"].contains(agentId)
+  func shouldLaunchInExternalTerminal(_ agentId: String) -> Bool {
+    ["hermes", "codex-cli", "claude-code"].contains(normalizedAgentId(agentId))
   }
 
   private func pollForTerminalSession() async {
-    guard let agentId = terminalLaunchPending else { return }
-    let startedAt = terminalLaunchStartedAt ?? Date()
+    guard let agentId = terminalLaunchPending, let startedAt = terminalLaunchStartedAt else { return }
     for _ in 0..<40 {
       try? await Task.sleep(nanoseconds: 3_000_000_000)
-      guard terminalLaunchPending == agentId else { return }
+      guard terminalLaunchPending == agentId, terminalLaunchStartedAt == startedAt else { return }
       await refreshAll()
+      guard terminalLaunchPending == agentId, terminalLaunchStartedAt == startedAt else { return }
       if recentAgentSessions.contains(where: { TerminalLaunchMatcher.matches($0, agentId: agentId, startedAfter: startedAt) }) {
         terminalLaunchPending = nil
         terminalLaunchStartedAt = nil
+        statusMessage = "Found the \(agentId) session in Terminal"
         return
       }
     }
+    statusMessage = "No new \(agentId) session detected. Check Terminal for launch errors."
     terminalLaunchPending = nil
     terminalLaunchStartedAt = nil
   }
@@ -1040,7 +1054,18 @@ final class AppStore: ObservableObject {
     return "\"\(escaped)\""
   }
 
-  private func shellQuote(_ value: String) -> String {
+  nonisolated static func terminalLaunchCommand(
+    repo: String, agentId: String, workspace: String, network: TerminalNetworkSettings
+  ) -> String? {
+    guard let hosts = network.allowedHosts else { return nil }
+    var command = "cd \(shellQuote(repo)) && ./bin/constraint-native launch \(shellQuote(agentId)) --workspace \(shellQuote(workspace))"
+    for host in hosts {
+      command += " --allow-host \(shellQuote(host))"
+    }
+    return command
+  }
+
+  private nonisolated static func shellQuote(_ value: String) -> String {
     "'\(value.replacingOccurrences(of: "'", with: "'\\''"))'"
   }
 

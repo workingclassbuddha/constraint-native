@@ -6,6 +6,11 @@ All notable changes are listed here. The project is alpha: expect breaking chang
 
 ### Launching
 
+- Linked CLI launches resolve relative workspaces from the caller’s folder. The macOS sandbox protects both the original project and the runtime installation.
+- `launch --preview` checks the project, counts files and links, flags environment files and displays planned network access without starting the agent.
+- Quick Launch and the CLI support exact per-session hosts. `--allow-host` requires macOS enforcement and respects any existing environment restrictions.
+- Attached sessions end with signed gateway counts, the workspace copy location and inspection commands. Quick Launch recognises fractional timestamps from the runtime.
+
 - `launch` checks the workspace, and the API key for Claude Code, before it creates a session, approval or
   workspace copy. A missing `ANTHROPIC_API_KEY` used to start a Claude session that couldn't sign in.
 - Launch errors are plain messages on stderr; `--json` keeps the JSON output for scripts. A mistyped agent name
@@ -13,6 +18,8 @@ All notable changes are listed here. The project is alpha: expect breaking chang
 - A missing agent program says how to install it or point at it.
 
 ### Security
+
+- New proof bundles authenticate the report, summary, policy and key file alongside the sealed path. Verification reports its scope in `verifiedFiles`. Older sealed records remain readable.
 
 - The workspace copy keeps symlinks that stay inside the project (such as `AGENTS.md -> CLAUDE.md`) and refuses the
   launch, listing every one, when any symlink points outside it. Before, any symlink stopped the launch and only the

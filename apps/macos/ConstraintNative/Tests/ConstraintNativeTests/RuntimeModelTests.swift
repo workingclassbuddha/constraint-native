@@ -838,6 +838,41 @@ import Testing
   #expect(!TerminalLaunchMatcher.matches(session, agentId: "codex-cli", startedAfter: Date(timeInterval: 10, since: startedAt)))
 }
 
+@Test func terminalLaunchMatcherAcceptsRuntimeFractionalTimestamps() throws {
+  let session = try decodeAgentSession(
+    agentId: "hermes", sessionId: "session_fractional",
+    startedAt: "2026-04-23T00:00:05.123456+00:00", launchedFrom: "terminal"
+  )
+  let start = try #require(ISO8601DateFormatter().date(from: "2026-04-23T00:00:05Z"))
+  #expect(TerminalLaunchMatcher.matches(session, agentId: "hermes", startedAfter: start))
+}
+
+@Test func launchNetworkDefaultsToTerminalAndQuotesEveryArgument() {
+  let repo = "/tmp/Constraint Native"
+  let workspace = "/tmp/Pat's repo"
+  let base = #"cd '/tmp/Constraint Native' && ./bin/constraint-native launch 'codex-cli' --workspace '/tmp/Pat'\''s repo'"#
+  var network = TerminalNetworkSettings()
+  network.hostText = " API.example.com., login.example.com, api.example.com "
+  #expect(AppStore.terminalLaunchCommand(repo: repo, agentId: "codex-cli", workspace: workspace, network: network) == base)
+  network.restrictHosts = true
+  #expect(network.validationIssue(usesTerminal: true) == nil)
+  #expect(network.validationIssue(usesTerminal: false) != nil)
+  let command = AppStore.terminalLaunchCommand(repo: repo, agentId: "codex-cli", workspace: workspace, network: network)
+  #expect(command == base + " --allow-host 'api.example.com' --allow-host 'login.example.com'")
+}
+
+@Test func invalidNetworkSettingsNeverBuildATerminalCommand() {
+  for value in [
+    "", "  ", "one.example,", "one.example,,two.example", "https://api.example", "api.example:443",
+    "*.example.com", "127.0.0.1", "::1", "bad_name.test", "foo..bar", "foo-.example", "-example.test",
+    "exämple.org", "a.test'; echo hi", String(repeating: "x", count: 64) + ".test",
+  ] {
+    let network = TerminalNetworkSettings(restrictHosts: true, hostText: value)
+    #expect(network.validationIssue(usesTerminal: true) != nil)
+    #expect(AppStore.terminalLaunchCommand(repo: "/tmp", agentId: "hermes", workspace: ".", network: network) == nil)
+  }
+}
+
 @Test func agentSessionNarrativeSummarizesBlastRadiusInPlainEnglish() throws {
   let blastRadius = try decodeAgentBlastRadius(
     agentId: "codex-cli",
