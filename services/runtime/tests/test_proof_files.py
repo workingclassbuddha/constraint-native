@@ -103,3 +103,23 @@ class TestProofFiles(TestCase):
     def test_a_report_without_raw_events_cannot_be_verified(self):
         result = verify_proof_file(self.export(raw=False))
         assert not result.valid and "path.json" in result.reason
+
+    def test_repeated_exports_preserve_the_first_and_keep_summary_only_exports_clean(self):
+        parameters = {"pathKey": "files", "outDir": str(self.root / "reports")}
+        another = export_proof_report(self.store, ProofReportRequest(**parameters))
+        assert Path(another.reportPath).parent != self.bundle
+        assert another.verification.valid and "report.md" in another.verification.verifiedFiles
+        summary = export_proof_report(self.store, ProofReportRequest(**parameters, includeRawJson=False))
+        folder = Path(summary.reportPath).parent
+        assert summary.verification is None
+        assert not (folder / "path.json").exists() and not (folder / "path.redacted.json").exists()
+        assert verify_proof_file(self.bundle).valid
+        assert verify_proof_file(another.reportPath).valid
+
+    def test_missing_and_malformed_records_produce_a_failed_verdict(self):
+        record = self.root / "standalone.json"
+        assert not verify_proof_file(record).valid
+        for data in (b"null", b"[]", b"invalid"):
+            record.write_bytes(data)
+            result = verify_proof_file(record)
+            assert not result.valid and not result.verifiedFiles

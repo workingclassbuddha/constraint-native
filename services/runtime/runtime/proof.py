@@ -245,6 +245,8 @@ def verify_proof_file(
     if proof_path.is_dir():
         manifest_path = proof_path / "manifest.json"
         record_path = proof_path / "path.json"
+        if not manifest_path.exists():
+            return ProofVerificationResult(valid=False, reason="proof bundle manifest not found", tampered=True)
         for source in (manifest_path, record_path):
             if source.is_symlink() or not source.is_file():
                 return ProofVerificationResult(valid=False, reason=f"missing or unsafe proof file: {source.name}", tampered=True)
@@ -274,15 +276,17 @@ def verify_proof_file(
                 return _bundle_failure(result, "legacy seal cannot authenticate a signed file manifest")
             return _record_only(result, "path.json")
         return _verify_files(proof_path, manifest, path_bytes, seal, result)
-    payload = json.loads(proof_path.read_text(encoding="utf-8"))
-    if "events" in payload:
-        exported_path = ExecutionPath.model_validate(payload)
-        keys = _resolve_trusted_keys(exported_path, None, trusted_keys, trusted_fingerprints)
-        if keys == [] and (trusted_keys or trusted_fingerprints):
-            return _no_matching_pin(exported_path)
-        result = _require_seal(verify_execution_path(exported_path, trusted_keys=keys))
-        return _record_only(result, proof_path.name) if result.valid else result
-    return ProofVerificationResult(valid=False, reason="unsupported proof file shape", tampered=True)
+    if proof_path.is_symlink() or not proof_path.is_file():
+        return ProofVerificationResult(valid=False, reason="missing or unsafe proof file", tampered=True)
+    try:
+        exported_path = ExecutionPath.model_validate_json(proof_path.read_bytes())
+    except (OSError, ValueError):
+        return ProofVerificationResult(valid=False, reason="cannot read standalone proof record", tampered=True)
+    keys = _resolve_trusted_keys(exported_path, None, trusted_keys, trusted_fingerprints)
+    if keys == [] and (trusted_keys or trusted_fingerprints):
+        return _no_matching_pin(exported_path)
+    result = _require_seal(verify_execution_path(exported_path, trusted_keys=keys))
+    return _record_only(result, proof_path.name) if result.valid else result
 
 
 def _record_only(result: ProofVerificationResult, name: str) -> ProofVerificationResult:

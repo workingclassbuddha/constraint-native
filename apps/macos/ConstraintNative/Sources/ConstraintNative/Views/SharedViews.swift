@@ -187,6 +187,28 @@ struct StatusLine: View {
   }
 }
 
+struct ProofFileStatus: View {
+  let result: ProofVerificationResult?
+
+  var body: some View {
+    let covered = result?.coversReport == true
+    StatusLine(
+      title: "Offline check", value: result?.scopeDescription ?? "Unchecked",
+      systemImage: covered ? "checkmark.seal" : "exclamationmark.triangle",
+      tint: covered ? FirewallTheme.allowed : FirewallTheme.quarantined
+    )
+    if covered, let files = result?.verifiedFiles {
+      DisclosureGroup("Verified files") {
+        Text(files.joined(separator: "\n"))
+          .font(.system(.caption, design: .monospaced))
+          .textSelection(.enabled)
+          .frame(maxWidth: .infinity, alignment: .leading)
+      }
+      .font(.caption)
+    }
+  }
+}
+
 struct SetupStepper: View {
   let steps: [String]
   let currentIndex: Int

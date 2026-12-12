@@ -3,10 +3,11 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import tempfile
 from pathlib import Path
 
 from .policy import active_policy_bundle
-from .proof import seal_execution_path, verify_execution_path
+from .proof import seal_execution_path, verify_proof_file
 from .schemas import ExecutionPath, PathEvent, PathSummary, ProofBundleManifest, ProofReportRequest, ProofReportResult, VerificationKey
 from .secrets import redact_text
 from .signing import ed25519_public_key, sign_json, verification_key_fingerprint
@@ -28,7 +29,12 @@ def export_proof_report(store: RunStore, request: ProofReportRequest, workspace_
     if not out_dir.is_absolute():
         out_dir = root / out_dir
     report_dir = out_dir / _safe_segment(request.pathKey)
-    report_dir.mkdir(parents=True, exist_ok=True)
+    # A second export must never overwrite a signed snapshot or mix an old raw path into
+    # a report-only directory. mkdir also reserves the first destination for concurrent exports.
+    try:
+        report_dir.mkdir(mode=0o700, parents=True)
+    except FileExistsError:
+        report_dir = Path(tempfile.mkdtemp(prefix=report_dir.name + "-", dir=out_dir))
 
     redactions: set[str] = set()
     canaries: dict[str, str] = {}  # any session canary is matched by the scanner's prefix pattern
@@ -73,7 +79,6 @@ def export_proof_report(store: RunStore, request: ProofReportRequest, workspace_
             redacted_path_json_path = report_dir / "path.redacted.json"
             write_file(redacted_path_json_path, redacted_text + "\n")
 
-    verification = verify_execution_path(path)
     manifest = ProofBundleManifest(
         pathKey=request.pathKey,
         algorithm=summary.signatureStatus.signatureAlgorithm if summary.signatureStatus.signatureAlgorithm in {"ed25519", "legacy_hmac", "mixed"} else "unknown",
@@ -105,7 +110,7 @@ def export_proof_report(store: RunStore, request: ProofReportRequest, workspace_
         verificationKeyPath=str(verification_key_path),
         verificationKeys=verification_keys,
         signatureStatus=summary.signatureStatus,
-        verification=verification,
+        verification=verify_proof_file(report_dir) if request.includeRawJson else None,
         redactions=sorted(redactions),
     )
 

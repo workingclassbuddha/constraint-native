@@ -119,7 +119,7 @@ def test_a_pin_that_matches_no_signer_is_refused(store: RunStore, tmp_path: Path
         assert not result.valid and result.reason == "no pinned key matches this bundle's signers"
 
 
-def test_a_broken_verification_key_file_does_not_stop_pinned_verification(store: RunStore, tmp_path: Path):
+def test_pinned_record_is_independent_of_the_key_file_but_the_full_bundle_includes_it(store: RunStore, tmp_path: Path):
     from runtime.proof import verify_proof_file
     from runtime.signing import verification_key_fingerprint
 
@@ -127,10 +127,19 @@ def test_a_broken_verification_key_file_does_not_stop_pinned_verification(store:
     fingerprint = verification_key_fingerprint(json.loads((bundle / "verification-key.json").read_text())["publicKey"])
     copy = tmp_path / "copy"
     shutil.copytree(bundle, copy)
-    (copy / "verification-key.json").write_text("{not json", encoding="utf-8")
-    assert verify_proof_file(copy, trusted_fingerprints=[fingerprint[:16]]).valid  # the events carry their keys
-    (copy / "verification-key.json").unlink()
-    assert verify_proof_file(copy, trusted_fingerprints=[fingerprint[:16]]).valid
+    pins = [fingerprint[:16]]
+    assert verify_proof_file(copy, trusted_fingerprints=pins).valid
+    for damage in ("corrupt", "missing"):
+        if damage == "corrupt":
+            (copy / "verification-key.json").write_text("{not json", encoding="utf-8")
+        else:
+            (copy / "verification-key.json").unlink()
+        # Events still carry their own keys. V2 also signs the contents of the exported key file.
+        record = verify_proof_file(copy / "path.json", trusted_fingerprints=pins)
+        assert record.valid and record.keyPinned and record.verifiedFiles == ["path.json"]
+        bundle_result = verify_proof_file(copy, trusted_fingerprints=pins)
+        assert not bundle_result.valid and bundle_result.tampered
+        assert "verification-key.json" in bundle_result.reason
 
 
 # --- signing fails closed -------------------------------------------------------------------------------

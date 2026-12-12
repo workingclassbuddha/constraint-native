@@ -721,11 +721,16 @@ final class AppStore: ObservableObject {
       statusMessage = "No proof path selected"
       return
     }
+    guard !proofReportExporting else { return }
+    proofReportResult = nil
+    proofVerificationResult = nil
     proofReportExporting = true
     defer { proofReportExporting = false }
     do {
-      proofReportResult = try await client.exportProofReport(pathKey: pathKey, includeRawJson: true, outDir: ".cna/reports")
-      statusMessage = "Proof report exported"
+      let report = try await client.exportProofReport(pathKey: pathKey, includeRawJson: true, outDir: ".cna/reports")
+      proofReportResult = report
+      proofVerificationResult = report.verification
+      statusMessage = report.verification?.scopeDescription ?? "Proof report exported"
     } catch {
       handle(error)
     }
@@ -876,11 +881,15 @@ final class AppStore: ObservableObject {
       statusMessage = "No exported report to verify"
       return
     }
+    proofVerificationResult = nil
     do {
       let folder = URL(fileURLWithPath: reportPath).deletingLastPathComponent().path
-      proofVerificationResult = try await client.verifyProof(path: folder)
-      statusMessage = proofVerificationResult?.valid == true ? "Offline proof verified" : "Proof verification failed"
+      let result = try await client.verifyProof(path: folder)
+      guard proofReportResult?.reportPath == reportPath else { return }
+      proofVerificationResult = result
+      statusMessage = result.scopeDescription
     } catch {
+      guard proofReportResult?.reportPath == reportPath else { return }
       handle(error)
     }
   }

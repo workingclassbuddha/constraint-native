@@ -238,6 +238,8 @@ Export and verify the proof bundle:
 ./scripts/cna_python.sh -m runtime.cli trust export-public-key
 ```
 
+Repeated exports preserve prior snapshots in separate directories. Use the directory containing the returned `reportPath`.
+
 **Verify the directory to check the report and its supporting files.** New full exports use a version 2 seal and a signed manifest covering the exact bytes of the event record, Markdown report, summary, policy snapshot, public key file and optional redacted record. `verifiedFiles` lists what the verifier checked. A standalone `path.json` or an older sealed export verifies only the event record. Report-only exports (`--no-raw-json`) cannot be verified independently.
 
 The exported bundle verifies offline; it does not require access to the private signing key. Verification only trusts keys **you** pin, never the key shipped inside the bundle:
