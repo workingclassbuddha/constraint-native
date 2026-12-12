@@ -17,9 +17,10 @@ it on other Macs. Install from source and use the CLI (see the README quickstart
 
 ## Network
 
-- **Network is open by default.** Unless you set `CNA_EGRESS_ALLOW`, an agent process can connect to any host
+- **Network is open by default.** Unless you use `--allow-host` or set `CNA_EGRESS_ALLOW`, an agent process can connect to any host
   (RT-N4). With an allowlist on macOS, direct connections are denied and only listed hosts are reachable through a
-  per-session proxy. On Linux the proxy is advisory: a process can ignore it.
+  per-session proxy. Linux rejects explicit `--allow-host` requests. With `CNA_EGRESS_ALLOW` alone on Linux,
+  the proxy is advisory and a process can ignore it.
 - The agent's own traffic to its model provider is never inspected or recorded.
 
 ## Containment gaps measured by the red-team suite
@@ -38,6 +39,8 @@ The proof is complete for what passes through the runtime, and silent about what
   and Hermes don't (Codex's own sandbox is read-only for writes but doesn't confine reads; what Hermes's built-in tools
   can do with empty toolsets isn't documented, so it's recorded as unknown).
 - Things prevented before launch (withheld environment variables, hidden MCP tools) and rejected local API requests.
+- A standalone record or v1 seal verifies only the event record. Verify a full v2 bundle to check the other
+  exported files and look at `verifiedFiles` for the exact scope.
 - A proof is complete only as of its export: its signed seal shows nothing was removed from the end and the status
   and times weren't edited, but it can't stop the holder of the signing key from exporting less or re-signing.
 

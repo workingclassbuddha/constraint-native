@@ -84,7 +84,7 @@ Constraint Native turns those questions into local runtime primitives: **capabil
 - **Keep evidence:** launches, grants, policy decisions, tool calls, blocks, redactions, and shutdowns are recorded as signed path events.
 - **Stay local-first:** runtime state stays under `.cna` and SQLite; no hosted backend, account system, or remote policy service is required.
 
-What it does **not** enforce yet: network is open unless you set `CNA_EGRESS_ALLOW`; Linux runs policy-only, with no OS sandbox around the agent; agents' built-in tools that bypass the gateway aren't recorded. The full list is in [docs/known-limitations.md](docs/known-limitations.md).
+What it does **not** enforce yet: network is open unless you use `--allow-host` or set `CNA_EGRESS_ALLOW`; Linux runs policy-only, with no OS sandbox around the agent; agents' built-in tools that bypass the gateway aren't recorded. The full list is in [docs/known-limitations.md](docs/known-limitations.md).
 
 ## What It Does
 
@@ -144,13 +144,38 @@ The app starts the local Python runtime sidecar in development and connects to `
 
 If port `8765` is already occupied by another app, the native app reports the conflict instead of showing a raw HTTP error. Quit the other process and click **Retry Runtime**.
 
-Run a real protected terminal session directly:
+### Check a project before launching
+
+From the project you want the agent to work on, run a preview. Paths are relative to your current directory, even with `npm link`.
+
+```bash
+constraint-native launch codex --workspace . --preview
+constraint-native launch codex --workspace ./src --preview --json
+```
+
+Check the source path, file and link counts, agent availability, planned sandbox and network access. A warning counts files named `.env` or `.env.*` in the copy plan. **The copy includes these files.** Review them before launching. Preview can initialise the runtime database. It does not copy the project, register or execute an agent, approve a launch or contact a provider. The real launch checks the workspace again and validates the sandbox profile.
+
+### Choose network access
+
+Network access is open by default. On macOS, choose **Agents → Quick Launch → Allowed hosts only** or supply one `--allow-host` per exact DNS name. Replace the examples with hosts your agent needs, including sign-in endpoints.
+
+```bash
+constraint-native launch codex --allow-host api.example.com --allow-host login.example.com --preview
+```
+
+Remove `--preview` to launch. An explicit list requires the macOS sandbox. Launch stops if enforcement is unavailable, if you also request `--allow-unsandboxed`, or if a host falls outside an existing `CNA_EGRESS_ALLOW` list. Environment-only proxy settings remain advisory on Linux. Hostnames appear in the signed record and can appear in Terminal history.
+
+### Start a session
+
+Use one of the following commands to inherit your Terminal network settings.
 
 ```bash
 constraint-native launch hermes
 constraint-native launch codex
 constraint-native launch claude
 ```
+
+When you exit an attached session, the terminal shows the outcome, locally verified MCP counts when available, the workspace copy and commands to inspect or export the record. Review edits in that copy. Your original project is never updated automatically. The summary covers recorded gateway activity. It cannot count OS-only denials or activity outside the gateway.
 
 Protected Claude Code sessions run in `--bare` mode, which authenticates only with `ANTHROPIC_API_KEY`, so set it in the environment you launch from; it is passed to Claude and to no other agent. Each command creates a capsule at `<state dir>/sessions/<repo hash>/{sessionId}/workspace`, generates a managed agent home/config, routes MCP through Constraint Native, and then hands your terminal to the agent. The original repository is not used as the agent's working directory.
 
@@ -177,7 +202,7 @@ Inside Hermes, ask it to check the firewall:
 you are inside a firewall, check it
 ```
 
-Expected result: Hermes can chat normally and sees only the managed `constraint_native` MCP server, whose network tool is denied by policy. The Hermes process itself can still reach the network unless you set `CNA_EGRESS_ALLOW` (see [known limitations](docs/known-limitations.md#network)).
+Expected result: Hermes can chat normally and sees only the managed `constraint_native` MCP server, whose network tool is denied by policy. The Hermes process itself can still reach the network unless you use `--allow-host` or set `CNA_EGRESS_ALLOW` (see [known limitations](docs/known-limitations.md#network)).
 
 Codex works the same way:
 
@@ -185,7 +210,7 @@ Codex works the same way:
 constraint-native launch codex
 ```
 
-Expected result: Codex opens in `.cna/agent-sessions/{sessionId}/workspace` and uses the generated `CODEX_HOME` and managed MCP config. Its commands run in Codex's own read-only sandbox and the gateway's network tool is denied by policy, but the Codex process itself can still reach the network unless you set `CNA_EGRESS_ALLOW` (see [known limitations](docs/known-limitations.md#network)).
+Expected result: Codex opens in `<state dir>/sessions/<repo hash>/{sessionId}/workspace` and uses the generated `CODEX_HOME` and managed MCP config. Its commands run in Codex's own read-only sandbox and the gateway's network tool is denied by policy, but the Codex process itself can still reach the network unless you use `--allow-host` or set `CNA_EGRESS_ALLOW` (see [known limitations](docs/known-limitations.md#network)).
 
 The native app shows terminal-launched sessions under **Agents -> Recent Protected Sessions**. The app defaults to the latest three sessions and hides older/stale records behind **Show Technical History**.
 
@@ -212,6 +237,8 @@ Export and verify the proof bundle:
 ./scripts/cna_python.sh -m runtime.cli verify proof .cna/reports/<pathKey>
 ./scripts/cna_python.sh -m runtime.cli trust export-public-key
 ```
+
+**Verify the directory to check the report and its supporting files.** New full exports use a version 2 seal and a signed manifest covering the exact bytes of the event record, Markdown report, summary, policy snapshot, public key file and optional redacted record. `verifiedFiles` lists what the verifier checked. A standalone `path.json` or an older sealed export verifies only the event record. Report-only exports (`--no-raw-json`) cannot be verified independently.
 
 The exported bundle verifies offline; it does not require access to the private signing key. Verification only trusts keys **you** pin, never the key shipped inside the bundle:
 
@@ -260,7 +287,7 @@ The global command is installed by `npm link`. If you do not want to link it glo
 Under the hood the launch flow:
 
 - auto-registers known agents when needed
-- creates a capsule workspace under `.cna/agent-sessions/{sessionId}/workspace`
+- creates a capsule workspace under `<state dir>/sessions/<repo hash>/{sessionId}/workspace`
 - creates a generated `HERMES_HOME`, `CODEX_HOME`, or Claude MCP config under the same session folder
 - points the agent at the Constraint Native MCP relay (`mcp stdio-relay`), which forwards to the session broker in the runtime
 - records signed launch, grant, gateway, policy, containment, and shutdown events
