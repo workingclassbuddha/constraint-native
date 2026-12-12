@@ -50,6 +50,8 @@ class SessionBroker:
         workspace: Path,
         source: str,
         canaries: dict[str, str],
+        *,
+        offline: bool = False,
     ) -> None:
         self.store = store
         self.session_id = session_id
@@ -65,7 +67,7 @@ class SessionBroker:
         self._server: socket.socket | None = None
         self._thread: threading.Thread | None = None
         self._stopped = threading.Event()
-        self._gateway = MCPGateway(store)
+        self._gateway = MCPGateway(store, offline=offline)
 
     # -- lifecycle -------------------------------------------------------------------------------
 

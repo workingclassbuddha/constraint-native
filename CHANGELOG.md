@@ -6,12 +6,13 @@ All notable changes are listed here. The project is alpha: expect breaking chang
 
 ### Launching
 
+- Interactive workspace copies omit `.env`, `.env.*` and linked aliases by default. Use `--include-env-files` or the one-launch checkbox in Quick Launch to include them. The preview and signed launch event report exclusion counts.
+- Offline mode on macOS blocks agent network access and disables upstream MCP tools for that session. Choose **Offline** in Quick Launch or pass `--offline`.
 - Linked CLI launches resolve relative workspaces from the caller’s folder. The macOS sandbox protects both the original project and the runtime installation.
 - `launch --preview` checks the project, counts files and links, flags environment files and displays planned network access without starting the agent.
 - Quick Launch and the CLI support exact per-session hosts. `--allow-host` requires macOS enforcement and respects any existing environment restrictions.
 - Attached sessions end with signed gateway counts, the workspace copy location and inspection commands. Quick Launch recognises fractional timestamps from the runtime.
-
-- `launch` checks the workspace, and the API key for Claude Code, before it creates a session, approval or
+- `launch` checks the workspace, and the API key for online Claude Code sessions, before it creates a session, approval or
   workspace copy. A missing `ANTHROPIC_API_KEY` used to start a Claude session that couldn't sign in.
 - Launch errors are plain messages on stderr; `--json` keeps the JSON output for scripts. A mistyped agent name
   suggests the closest one (`claud` → `claude`) and lists the agents you can launch.
@@ -19,13 +20,10 @@ All notable changes are listed here. The project is alpha: expect breaking chang
 
 ### Security
 
+- Interactive agents get private temporary storage. The macOS sandbox restricts shared temporary files (RT-R6). The macOS scorecard now has 13 blocked and recorded, 20 blocked without a record and one known gap, open network access by default (RT-N4).
+- Gateway reads and searches check the requested path against explicit policy denials before opening files. Both use the same workspace boundary when following internal symlinks.
 - New proof bundles authenticate the report, summary, policy and key file alongside the sealed path. Verification reports its scope in `verifiedFiles`. Older sealed records remain readable.
-
-- The workspace copy keeps symlinks that stay inside the project (such as `AGENTS.md -> CLAUDE.md`) and refuses the
-  launch, listing every one, when any symlink points outside it. Before, any symlink stopped the launch and only the
-  first was named.
-- A file hard-linked to somewhere outside the project is refused, which closes red-team gap RT-W5. The scorecard is
-  now 13 blocked and recorded, 19 blocked (not recorded) and 2 known gaps.
+- After exclusions, the workspace copy keeps internal symlinks such as `AGENTS.md -> CLAUDE.md`. External symlinks and unaccounted hard links prevent launch (RT-W5).
 - The copy is planned in one pass and copied in another, instead of rescanning every folder's subtree. A file
   swapped, turned into a symlink or replaced by a pipe mid-copy is refused.
 - Each copied file is closed once. The old code could close another thread's file by mistake.

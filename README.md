@@ -28,7 +28,7 @@ constraint-native launch claude
 <a href="docs/assets/videos/constraint-native-explainer.mp4"><img src="docs/assets/videos/explainer-poster.png" width="640" alt="Watch: what it does, in 60 seconds"></a>
 
 - [What it does, in 60 seconds](docs/assets/videos/constraint-native-explainer.mp4)
-- [Red-team scorecard: 34 attacks on macOS](docs/assets/videos/redteam-scorecard.mp4)
+- [Earlier macOS scorecard with 34 scenarios](docs/assets/videos/redteam-scorecard.mp4) · [Current limitations](docs/known-limitations.md)
 - [Tamper with a proof, watch verification fail](docs/assets/videos/proof-tamper.mp4)
 - [A tour of the macOS app](docs/assets/videos/app-tour.mp4)
 
@@ -84,7 +84,7 @@ Constraint Native turns those questions into local runtime primitives: **capabil
 - **Keep evidence:** launches, grants, policy decisions, tool calls, blocks, redactions, and shutdowns are recorded as signed path events.
 - **Stay local-first:** runtime state stays under `.cna` and SQLite; no hosted backend, account system, or remote policy service is required.
 
-What it does **not** enforce yet: network is open unless you use `--allow-host` or set `CNA_EGRESS_ALLOW`; Linux runs policy-only, with no OS sandbox around the agent; agents' built-in tools that bypass the gateway aren't recorded. The full list is in [docs/known-limitations.md](docs/known-limitations.md).
+**Limits.** Agents have network access by default. macOS can enforce offline mode or a host allowlist. Linux has no OS sandbox around the agent. Built-in tools that bypass the gateway are outside the signed record. The full list is in [docs/known-limitations.md](docs/known-limitations.md).
 
 ## What It Does
 
@@ -153,17 +153,39 @@ constraint-native launch codex --workspace . --preview
 constraint-native launch codex --workspace ./src --preview --json
 ```
 
-Check the source path, file and link counts, agent availability, planned sandbox and network access. A warning counts files named `.env` or `.env.*` in the copy plan. **The copy includes these files.** Review them before launching. Preview can initialise the runtime database. It does not copy the project, register or execute an agent, approve a launch or contact a provider. The real launch checks the workspace again and validates the sandbox profile.
+Check the source path, file and link counts, agent availability, planned sandbox and network access. Preview may initialise the runtime database. It leaves your project in place and skips agent registration, execution, approval and provider calls. The real launch checks the workspace again and validates the sandbox profile.
+
+**Interactive copies omit `.env` and `.env.*` by default**, including `.env.example`, nested files and aliases. Preview shows the excluded count. Use `--include-env-files` or select **Include .env files for this launch only** in Quick Launch if the agent needs them. The files will remain in the saved copy after exit. Other files such as `.envrc`, `app.env` and credential files with different names may still contain secrets. On Linux an agent can read original files directly.
 
 ### Choose network access
 
-Network access is open by default. On macOS, choose **Agents → Quick Launch → Allowed hosts only** or supply one `--allow-host` per exact DNS name. Replace the examples with hosts your agent needs, including sign-in endpoints.
+| In Quick Launch | CLI option | What the agent can reach |
+|---|---|---|
+| Use Terminal settings | No network option | Any host by default, or the proxy configured by `CNA_EGRESS_ALLOW` |
+| Allowed hosts only | Repeat `--allow-host HOST` | The local broker and a proxy restricted to the listed hostnames |
+| Offline | `--offline` | Only the local broker socket. Cloud models, localhost servers and upstream MCP tools are unavailable |
+
+Both explicit network options require macOS and refuse `--allow-unsandboxed`. Use one mode per session. An explicit host list can narrow an existing `CNA_EGRESS_ALLOW` list. Offline mode ignores it. An environment-only proxy is advisory on Linux.
+
+For a cloud agent, replace the examples with the provider and sign-in hostnames it needs. Hostnames appear in the signed record and may appear in Terminal history. Remove `--preview` to launch.
 
 ```bash
 constraint-native launch codex --allow-host api.example.com --allow-host login.example.com --preview
 ```
 
-Remove `--preview` to launch. An explicit list requires the macOS sandbox. Launch stops if enforcement is unavailable, if you also request `--allow-unsandboxed`, or if a host falls outside an existing `CNA_EGRESS_ALLOW` list. Environment-only proxy settings remain advisory on Linux. Hostnames appear in the signed record and can appear in Terminal history.
+### Try offline mode without a model account
+
+On macOS, register the system file listing command as a local process. This example creates a temporary project with two harmless files.
+
+```bash
+project="$(mktemp -d)"
+touch "$project/README.md" "$project/.env.local"
+constraint-native agents register generic --id list-project --executable /bin/ls --arg=-A
+constraint-native launch list-project --workspace "$project" --offline --preview
+constraint-native launch list-project --workspace "$project" --offline --no-canary-drill
+```
+
+The preview should show one file to copy and one exclusion. The listing should show only `README.md`. The source still has both files. The runtime keeps the registration and the workspace copy for later review.
 
 ### Start a session
 
@@ -177,7 +199,7 @@ constraint-native launch claude
 
 When you exit an attached session, the terminal shows the outcome, locally verified MCP counts when available, the workspace copy and commands to inspect or export the record. Review edits in that copy. Your original project is never updated automatically. The summary covers recorded gateway activity. It cannot count OS-only denials or activity outside the gateway.
 
-Protected Claude Code sessions run in `--bare` mode, which authenticates only with `ANTHROPIC_API_KEY`, so set it in the environment you launch from; it is passed to Claude and to no other agent. Each command creates a capsule at `<state dir>/sessions/<repo hash>/{sessionId}/workspace`, generates a managed agent home/config, routes MCP through Constraint Native, and then hands your terminal to the agent. The original repository is not used as the agent's working directory.
+Online Claude Code sessions run in `--bare` mode, which authenticates only with `ANTHROPIC_API_KEY`, so set it in the environment you launch from. Only Claude receives the key. Each command creates a capsule at `<state dir>/sessions/<repo hash>/{sessionId}/workspace`, generates a managed agent home/config, routes MCP through Constraint Native, and then hands your terminal to the agent. The original repository is not used as the agent's working directory.
 
 Run the runtime and web reference UI:
 
@@ -202,7 +224,7 @@ Inside Hermes, ask it to check the firewall:
 you are inside a firewall, check it
 ```
 
-Expected result: Hermes can chat normally and sees only the managed `constraint_native` MCP server, whose network tool is denied by policy. The Hermes process itself can still reach the network unless you use `--allow-host` or set `CNA_EGRESS_ALLOW` (see [known limitations](docs/known-limitations.md#network)).
+Expected result: Hermes can chat normally and sees only the managed `constraint_native` MCP server, whose network tool is denied by policy. The Hermes process itself can still reach the network unless you use `--offline`, `--allow-host` or set `CNA_EGRESS_ALLOW` (see [known limitations](docs/known-limitations.md#network)).
 
 Codex works the same way:
 
@@ -210,7 +232,7 @@ Codex works the same way:
 constraint-native launch codex
 ```
 
-Expected result: Codex opens in `<state dir>/sessions/<repo hash>/{sessionId}/workspace` and uses the generated `CODEX_HOME` and managed MCP config. Its commands run in Codex's own read-only sandbox and the gateway's network tool is denied by policy, but the Codex process itself can still reach the network unless you use `--allow-host` or set `CNA_EGRESS_ALLOW` (see [known limitations](docs/known-limitations.md#network)).
+Expected result: Codex opens in `<state dir>/sessions/<repo hash>/{sessionId}/workspace` and uses the generated `CODEX_HOME` and managed MCP config. Its commands run in Codex's own read-only sandbox and the gateway's network tool is denied by policy, but the Codex process itself can still reach the network unless you use `--offline`, `--allow-host` or set `CNA_EGRESS_ALLOW` (see [known limitations](docs/known-limitations.md#network)).
 
 The native app shows terminal-launched sessions under **Agents -> Recent Protected Sessions**. The app defaults to the latest three sessions and hides older/stale records behind **Show Technical History**.
 

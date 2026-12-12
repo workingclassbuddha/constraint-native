@@ -17,22 +17,28 @@ it on other Macs. Install from source and use the CLI (see the README quickstart
 
 ## Network
 
-- **Network is open by default.** Unless you use `--allow-host` or set `CNA_EGRESS_ALLOW`, an agent process can connect to any host
+- **Network is open by default.** Unless you use `--offline`, `--allow-host` or set `CNA_EGRESS_ALLOW`, an agent process can connect to any host
   (RT-N4). With an allowlist on macOS, direct connections are denied and only listed hosts are reachable through a
-  per-session proxy. Linux rejects explicit `--allow-host` requests. With `CNA_EGRESS_ALLOW` alone on Linux,
+  per-session proxy. Linux rejects `--offline` and `--allow-host`. With `CNA_EGRESS_ALLOW` alone on Linux,
   the proxy is advisory and a process can ignore it.
 - The agent's own traffic to its model provider is never inspected or recorded.
 
-## Containment gaps measured by the red-team suite
+## Workspace and temporary files
 
-- **Shared temp folders stay readable** inside the macOS sandbox, so tools keep working (RT-R6). Don't leave secrets
-  in `/tmp`.
+- Interactive sessions leave `.env` and `.env.*` out of the copy by default. This is a filename filter. It cannot
+  find credentials in other files or remove copies from earlier sessions. Headless runs use the existing copy policy.
+- If you opt in to copying environment files, they remain in the saved workspace after the process exits.
+- The macOS profile restricts standard shared temp directories (RT-R6). Tools that hardcode `/tmp` may fail.
+  The agent gets a private `TMPDIR`. Cleanup runs on normal shutdown and handled launch failures. Abruptly
+  terminating the runtime may leave temporary files in the session folder.
+- Offline mode blocks network connections to providers, including local HTTP model servers. It is useful for
+  programs that can run entirely on the machine. It does not disconnect the rest of the Mac.
 
 ## What the signed record does not contain
 
 The proof is complete for what passes through the runtime, and silent about what the OS stops on its own:
 
-- **OS sandbox denials** (a blocked file read, write or connection) are blocked but not recorded. 19 of the 34
+- **OS sandbox denials** (a blocked file read, write or connection) are blocked but not recorded. 20 of the 34 macOS
   red-team attacks are "blocked, not recorded" for this or a similar reason, including attacks refused before the
   agent starts, such as a hard link planted in the repo (RT-W5).
 - **Agents' built-in tools** that aren't routed through the gateway. Claude Code launches with them disabled; Codex

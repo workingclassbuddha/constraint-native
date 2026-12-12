@@ -11,13 +11,17 @@ enum AgentDisplayName {
   }
 }
 
-/// Kept in memory for Quick Launch. An empty array means to inherit the shell's settings.
-struct TerminalNetworkSettings {
-  var restrictHosts = false
+/// Offline launches ignore any hostnames entered earlier in Quick Launch.
+struct TerminalNetworkSettings: Equatable {
+  enum Mode: Hashable {
+    case terminal, allowlist, offline
+  }
+
+  var mode: Mode = .terminal
   var hostText = ""
 
   var allowedHosts: [String]? {
-    guard restrictHosts else { return [] }
+    guard mode == .allowlist else { return [] }
     var hosts: [String] = []
     var seen = Set<String>()
     for entry in hostText.components(separatedBy: ",") {
@@ -37,8 +41,8 @@ struct TerminalNetworkSettings {
   }
 
   func validationIssue(usesTerminal: Bool) -> String? {
-    guard restrictHosts else { return nil }
-    guard usesTerminal else { return "Allowed hosts require a Terminal launch. Choose Hermes, Codex or Claude." }
+    guard mode != .terminal else { return nil }
+    guard usesTerminal else { return "Network restrictions require a Terminal launch. Choose Hermes, Codex or Claude." }
     guard allowedHosts != nil else {
       return "Enter comma-separated hostnames, such as api.example.com. Omit URLs, ports, IP addresses and wildcards."
     }

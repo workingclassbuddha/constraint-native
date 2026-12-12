@@ -23,6 +23,12 @@ DEFAULT_IGNORED_DIRS = {
 }
 
 
+def is_env_file(name: str) -> bool:
+    """Match dotenv basenames, including local overrides and example templates."""
+    folded = name.casefold()
+    return folded == ".env" or folded.startswith(".env.")
+
+
 def find_symlinks(root: str | Path, ignored_dirs: set[str] | None = None) -> list[Path]:
     """Every symlink under ``root`` (inside or outside it), skipping ignored folders."""
     base = Path(root)
@@ -61,7 +67,14 @@ class _PlannedEntry:
 _MAX_LISTED = 10
 
 
-def plan_copy(source: str | Path, label: str = "workspace", ignored_dirs: set[str] | None = None) -> list[_PlannedEntry]:
+def plan_copy(
+    source: str | Path,
+    label: str = "workspace",
+    ignored_dirs: set[str] | None = None,
+    *,
+    exclude_env_files: bool = False,
+    excluded_env: list[Path] | None = None,
+) -> list[_PlannedEntry]:
     """Walk ``source`` once and return what a safe copy would contain, or raise ``WorkspaceCopyError``.
 
     * Symlinks that resolve inside ``source`` are kept, rewritten as relative links, so they still point inside the
@@ -70,6 +83,8 @@ def plan_copy(source: str | Path, label: str = "workspace", ignored_dirs: set[st
       the walk would have seen them): its contents could come from anywhere (red-team scenario RT-W5). Files whose
       links are all inside, such as a Rust ``target/`` folder, are copied.
     * Sockets, FIFOs and devices are skipped, as before.
+    * With exclude_env_files, omit dotenv files, matching symlinks and aliases of their data. Append
+      withheld relative paths to excluded_env if supplied. Ordinary directories are still traversed.
     """
     src = Path(source)
     ignored = DEFAULT_IGNORED_DIRS if ignored_dirs is None else ignored_dirs
@@ -85,6 +100,19 @@ def plan_copy(source: str | Path, label: str = "workspace", ignored_dirs: set[st
     linked: dict[tuple[int, int], list[str]] = {}
     link_counts: dict[tuple[int, int], int] = {}
 
+    withheld: set[Path] = set()
+    env_ids: set[tuple[int, int]] = set()
+    link_targets: dict[Path, Path] = {}
+
+    def target_stat(resolved: Path) -> os.stat_result | None:
+        # Called only for resolved paths inside the source. Never open the target or log its name.
+        try:
+            return resolved.lstat()
+        except (FileNotFoundError, NotADirectoryError):
+            return None
+        except OSError:
+            raise WorkspaceCopyError(f"{label}_copy_rejected", "could not check a link for environment data") from None
+
     def walk(relative_dir: Path) -> None:
         with os.scandir(src / relative_dir) as entries:
             for entry in sorted(entries, key=lambda item: item.name):
@@ -92,17 +120,34 @@ def plan_copy(source: str | Path, label: str = "workspace", ignored_dirs: set[st
                     continue
                 relative = relative_dir / entry.name
                 info = entry.stat(follow_symlinks=False)
+                env_name = exclude_env_files and is_env_file(entry.name)
                 if stat.S_ISLNK(info.st_mode):
                     resolved = Path(os.path.realpath(entry.path))
-                    if resolved == root_real or root_real in resolved.parents:
+                    internal = resolved == root_real or root_real in resolved.parents
+                    if env_name:
+                        withheld.add(relative)
+                        # An in-tree .env symlink can give a file with an ordinary name a second identity.
+                        target_info = target_stat(resolved) if internal else None
+                        if target_info and stat.S_ISREG(target_info.st_mode):
+                            env_ids.add((target_info.st_dev, target_info.st_ino))
+                    elif internal:
+                        if exclude_env_files:
+                            link_targets[relative] = resolved
                         target = os.path.relpath(resolved, root_real / relative_dir)
                         plan.append(_PlannedEntry(relative, "link", info.st_dev, info.st_ino, target))
                     else:
-                        external.append((str(relative), os.readlink(entry.path)))
+                        raw = os.readlink(entry.path)
+                        if exclude_env_files and is_env_file(Path(raw).name):
+                            raw = "[environment file]"
+                        external.append((str(relative), raw))
                 elif stat.S_ISDIR(info.st_mode):
                     plan.append(_PlannedEntry(relative, "dir", info.st_dev, info.st_ino))
                     walk(relative)
                 elif stat.S_ISREG(info.st_mode):
+                    if env_name:
+                        withheld.add(relative)
+                        env_ids.add((info.st_dev, info.st_ino))
+                        continue
                     plan.append(_PlannedEntry(relative, "file", info.st_dev, info.st_ino))
                     if info.st_nlink > 1:
                         key = (info.st_dev, info.st_ino)
@@ -110,7 +155,24 @@ def plan_copy(source: str | Path, label: str = "workspace", ignored_dirs: set[st
                         link_counts[key] = info.st_nlink
 
     walk(Path("."))
-    outside_links = sorted(path for key, paths in linked.items() if len(paths) < link_counts[key] for path in paths)
+    # Discover all protected inodes before filtering: aliases may sort before the dotenv entry.
+    if env_ids:
+        withheld.update(entry.relative for entry in plan if entry.kind == "file" and (entry.device, entry.inode) in env_ids)
+    for relative, resolved in link_targets.items():
+        env_target = is_env_file(resolved.name)
+        if not (env_ids or env_target):
+            continue
+        target_info = target_stat(resolved)
+        if env_target and (target_info is None or not stat.S_ISDIR(target_info.st_mode)):
+            withheld.add(relative)
+        elif target_info and (target_info.st_dev, target_info.st_ino) in env_ids:
+            withheld.add(relative)
+    if withheld:
+        if excluded_env is not None:
+            excluded_env.extend(sorted(withheld))
+        plan = [entry for entry in plan if entry.relative not in withheld]
+
+    outside_links = sorted(path for key, paths in linked.items() if key not in env_ids and len(paths) < link_counts[key] for path in paths)
     if external:
         lines = [f"  {path} -> {target}" for path, target in external]
         one = len(external) == 1
@@ -143,7 +205,15 @@ def reject_symlinks(root: str | Path, label: str = "workspace", ignored_dirs: se
     plan_copy(root, label=label, ignored_dirs=ignored_dirs)
 
 
-def safe_copy_tree(source: str | Path, destination: str | Path, label: str = "workspace", ignored_dirs: set[str] | None = None) -> None:
+def safe_copy_tree(
+    source: str | Path,
+    destination: str | Path,
+    label: str = "workspace",
+    ignored_dirs: set[str] | None = None,
+    *,
+    exclude_env_files: bool = False,
+    excluded_env: list[Path] | None = None,
+) -> None:
     """Copy ``source`` to a new ``destination`` without following links out of it.
 
     One walk plans the copy (and refuses unsafe links up front, before anything is written); each entry is then
@@ -155,7 +225,7 @@ def safe_copy_tree(source: str | Path, destination: str | Path, label: str = "wo
     ignored = DEFAULT_IGNORED_DIRS if ignored_dirs is None else ignored_dirs
     if dst.exists():
         raise FileExistsError(f"destination already exists: {dst}")
-    plan = plan_copy(src, label=label, ignored_dirs=ignored)
+    plan = plan_copy(src, label=label, ignored_dirs=ignored, exclude_env_files=exclude_env_files, excluded_env=excluded_env)
     dst.mkdir(parents=True)
     try:
         for entry in plan:
@@ -167,7 +237,12 @@ def safe_copy_tree(source: str | Path, destination: str | Path, label: str = "wo
                 os.symlink(entry.link_target, target)
             else:
                 _copy_regular_file(src / entry.relative, target, src, label, expected=(entry.device, entry.inode))
-        plan_copy(src, label=label, ignored_dirs=ignored)
+        # Only the first pass contributes to the caller's count. An alias may have become
+        # protected after planning, in which case we must discard the copy already made.
+        rechecked: list[Path] = []
+        plan_copy(src, label=label, ignored_dirs=ignored, exclude_env_files=exclude_env_files, excluded_env=rechecked)
+        if rechecked and set(rechecked).intersection(entry.relative for entry in plan):
+            raise WorkspaceCopyError(f"{label}_copy_rejected", "environment file links changed during the copy")
     except Exception:
         shutil.rmtree(dst, ignore_errors=True)
         raise
