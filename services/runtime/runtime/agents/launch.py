@@ -23,8 +23,14 @@ def _exact_hostname(value: str) -> str:
     raise AgentGatewayError("Use one exact hostname per --allow-host, without a URL, port, IP address or wildcard.")
 
 
-def launch_hosts(requested: list[str] | None, allow_unsandboxed: bool) -> tuple[str, ...]:
+def launch_hosts(requested: list[str] | None, allow_unsandboxed: bool, *, offline: bool = False) -> tuple[str, ...]:
     """An explicit host list is a requirement. Environment-only settings retain their original semantics."""
+    if offline:
+        if requested is not None or allow_unsandboxed:
+            raise AgentGatewayError("--offline cannot be used with --allow-host or --allow-unsandboxed.")
+        if not agent_sandbox.macos_sandbox_expected() or not agent_sandbox.sandbox_exec_path():
+            raise AgentGatewayError("--offline requires the macOS sandbox. This system cannot enforce offline mode.")
+        return ()
     configured = [host.strip() for host in os.getenv("CNA_EGRESS_ALLOW", "").split(",") if host.strip()]
     if requested is None:
         return tuple(configured)
@@ -47,6 +53,8 @@ class LaunchPreview:
     files: int
     links: int
     envFiles: int
+    excludedEnvFiles: int
+    includeEnvFiles: bool
     executableFound: bool
     sandbox: str
     network: str
@@ -71,7 +79,13 @@ class LaunchPreview:
         ]
         if self.allowedHosts:
             lines.append("  Proxy hosts   " + ", ".join(safe(host) for host in self.allowedHosts))
-        if self.envFiles:
-            lines.append(f"  Warning       {count(self.envFiles, 'environment file')} would be copied. Check .env and .env.* for secrets first.")
+        if self.network == "offline":
+            lines.append("  Offline       Local tools only. Cloud models and upstream MCP servers will be unavailable.")
+        if not self.includeEnvFiles:
+            lines.append(f"  Excluded      .env and .env.* including aliases ({self.excludedEnvFiles} omitted from copy)")
+            if self.sandbox == "policy-only":
+                lines.append("  Warning       Without an OS sandbox the agent may read original files directly.")
+        elif self.envFiles:
+            lines.append(f"  Warning       {count(self.envFiles, 'environment file')} would be copied. Secrets in .env and .env.* will remain in the saved workspace.")
         lines.append("No agent started or files copied. Sandbox enforcement is checked at launch.")
         return "\n".join(lines)

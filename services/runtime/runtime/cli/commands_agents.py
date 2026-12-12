@@ -131,6 +131,8 @@ def _launch_interactive_agent(gateway: AgentGateway, args: argparse.Namespace) -
         canaryDrill=not args.no_canary_drill,
         allowUnsandboxed=args.allow_unsandboxed,
         allowedHosts=args.allow_host,
+        offline=args.offline,
+        includeEnvFiles=args.include_env_files,
     )
     if args.preview:
         preview = gateway.preview_interactive_session(agent_id, request)

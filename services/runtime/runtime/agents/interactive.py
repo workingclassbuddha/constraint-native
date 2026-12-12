@@ -30,6 +30,7 @@ from ..schemas import (
     PathEventType,
 )
 from .. import agent_sandbox
+from ..path_safety import is_env_file
 from .environment import _agent_process_env, _redact_text
 from .adapters import LaunchContext, adapter_for
 from .discovery import _executable_env_var_for_manifest
@@ -72,7 +73,15 @@ def _attached_containment_banner(setup) -> str:
         ]
     else:
         lines = ["MCP tools go through the Constraint Native gateway; there is no OS sandbox around the agent (policy-only)."]
-    if setup.egress is None:
+    if setup.include_env_files:
+        lines.append("Workspace: .env and .env.* included by request. Secrets in these files remain in the saved workspace.")
+    else:
+        lines.append(f"Workspace: .env and .env.* excluded from the copy ({setup.excluded_env_files} entries omitted).")
+        if not containment or containment.osSandbox != "macos-sandbox":
+            lines.append("Without an OS sandbox the agent may read original files directly.")
+    if containment and containment.osSandbox == "macos-sandbox" and containment.network == "offline":
+        lines.append("Network: offline. Only the local MCP broker is allowed. Cloud models and upstream MCP servers are unavailable.")
+    elif setup.egress is None:
         lines.append("Network: open. The agent process can reach any host.")
     elif containment and containment.osSandbox == "macos-sandbox" and containment.network == "proxy-allowlist":
         hosts = ", ".join(setup.egress.allowed_hosts)
@@ -91,10 +100,11 @@ class InteractiveSessionsMixin:
             raise AgentGatewayError(f"agent is disabled: {manifest.agentId}")
         if manifest.adapter == "openclaw-gateway":
             raise AgentGatewayError("OpenClaw needs a registered launch command before it can run as an interactive contained session")
-        hosts = launch_hosts(request.allowedHosts, request.allowUnsandboxed)
+        hosts = launch_hosts(request.allowedHosts, request.allowUnsandboxed, offline=request.offline)
         workspace = self._checked_workspace(request.workspace, scan=False)
-        plan = self._workspace_plan(workspace)
-        if manifest.adapter == "claude-code-cli" and not os.getenv("ANTHROPIC_API_KEY"):
+        excluded: list[Path] = []
+        plan = self._workspace_plan(workspace, exclude_env_files=not request.includeEnvFiles, excluded_env=excluded)
+        if manifest.adapter == "claude-code-cli" and not request.offline and not os.getenv("ANTHROPIC_API_KEY"):
             raise AgentGatewayError(
                 "ANTHROPIC_API_KEY isn't set. Protected Claude Code sessions run in --bare mode, which signs in only "
                 "with an API key, not a Claude subscription login. In a terminal, export ANTHROPIC_API_KEY=... and launch "
@@ -109,7 +119,7 @@ class InteractiveSessionsMixin:
         sandbox = "policy-only"
         if available:
             sandbox = "macOS required" if not request.allowUnsandboxed else "macOS requested, policy-only fallback permitted"
-        network = "open"
+        network = "offline" if request.offline else "open"
         if hosts:
             network = "allowlist required" if available and not request.allowUnsandboxed else "proxy only, enforcement not guaranteed"
         return LaunchPreview(
@@ -117,7 +127,11 @@ class InteractiveSessionsMixin:
             workspace=str(workspace),
             files=sum(entry.kind == "file" for entry in plan),
             links=sum(entry.kind == "link" for entry in plan),
-            envFiles=sum(entry.kind == "file" and (entry.relative.name == ".env" or entry.relative.name.startswith(".env.")) for entry in plan),
+            envFiles=sum(is_env_file(path.name) for path in excluded) + sum(
+                entry.kind != "dir" and is_env_file(entry.relative.name) for entry in plan
+            ),
+            excludedEnvFiles=len(excluded),
+            includeEnvFiles=request.includeEnvFiles,
             executableFound=bool(shutil.which(manifest.executable)),
             sandbox=sandbox,
             network=network,
@@ -155,7 +169,7 @@ class InteractiveSessionsMixin:
             policy=request.policy,
             approvalId=approval_id,
             useFixtureAgent=False,
-            useLiveModel=request.useLiveModel,
+            useLiveModel=request.useLiveModel and not request.offline,
             canaryDrill=request.canaryDrill,
         )
         setup = self._prepare_agent_session(
@@ -165,16 +179,22 @@ class InteractiveSessionsMixin:
             grant_max_calls=1000,
             interactive=True,
             allowed_hosts=preview.allowedHosts,
+            offline=request.offline,
+            include_env_files=request.includeEnvFiles,
         )
 
         try:
+            setup.private_tmp.mkdir(mode=0o700)
             outer = agent_sandbox.macos_sandbox_expected() and agent_sandbox.sandbox_exec_path() is not None
-            command, env = self._interactive_command_and_env(manifest, profile, setup.capsule_workspace, setup.managed_home, setup.managed_config, setup.path_key, setup.grant.grantId, setup.canaries, outer_sandbox=outer)
+            command, env = self._interactive_command_and_env(manifest, profile, setup.capsule_workspace, setup.managed_home, setup.managed_config, setup.path_key, setup.grant.grantId, setup.canaries, outer_sandbox=outer, offline=request.offline)
+            env.update(dict.fromkeys(("TMPDIR", "TMP", "TEMP"), str(setup.private_tmp)))
             if setup.egress is not None:
                 env |= setup.egress.client_env()
             command, sandboxed_session = self._apply_agent_sandbox(setup, manifest, command, allow_unsandboxed=request.allowUnsandboxed)
             containment = sandboxed_session.containment
             sandboxed = containment is not None and containment.osSandbox == "macos-sandbox"
+            if request.offline and (not sandboxed or containment.network != "offline" or setup.egress is not None):
+                raise AgentGatewayError("Could not enforce offline mode. Launch cancelled.")
             if request.allowedHosts is not None and (not sandboxed or containment.network != "proxy-allowlist" or setup.egress is None):
                 raise AgentGatewayError("Could not enforce the requested network allowlist. Launch cancelled.")
             if outer and not sandboxed:
@@ -231,7 +251,10 @@ class InteractiveSessionsMixin:
         self._finish_interactive_session(attached)
         show_session_summary(self.store, attached.session)
         if attached.session.exitCode not in (0, None):
-            print("If this was an auth/provider error, re-authenticate that agent and launch again.", flush=True)
+            if request.offline:
+                print("Offline sessions cannot reach a model provider. Use a local program that can run without a network connection.", flush=True)
+            else:
+                print("If this was an auth/provider error, re-authenticate that agent and launch again.", flush=True)
         return attached.session
 
     def send_interactive_input(self, session_id: str, text: str) -> InteractiveAgentSessionResult:
@@ -301,6 +324,7 @@ class InteractiveSessionsMixin:
         grant_id: str,
         canaries: dict[str, str],
         outer_sandbox: bool = False,
+        offline: bool = False,
     ) -> tuple[list[str], dict[str, str]]:
         executable = shutil.which(manifest.executable) if not Path(manifest.executable).is_absolute() else manifest.executable
         if not executable:
@@ -320,7 +344,8 @@ class InteractiveSessionsMixin:
         if managed_home:
             env.update(adapter.home_env(managed_home))
         env = _agent_process_env(env, canaries)
-        env.update(adapter.agent_credentials())
+        if not offline:
+            env.update(adapter.agent_credentials())
         return command, env
 
     def _spawn_interactive_process(self, command: list[str], cwd: Path, env: dict[str, str], rows: int, cols: int) -> tuple[subprocess.Popen, int | None]:
@@ -394,7 +419,8 @@ class InteractiveSessionsMixin:
             live.finish_done.set()
 
     def _finish_interactive_session_once(self, live: _InteractiveProcess) -> None:
-        self._stop_broker(live.session.sessionId)
+        self._stop_interactive_services(live.session)
+        private_tmp = str(Path(live.session.capsulePath).parent / "tmp")
         return_code = live.process.poll()
         status = AgentStatus.COMPLETED if return_code == 0 else AgentStatus.FAILED
         # Redact before signing: this tail goes into a signed path event and the exported path.json.
@@ -409,13 +435,14 @@ class InteractiveSessionsMixin:
             sandboxProfileId=agent_sandbox.PROFILE_VERSION if sandboxed else None,
             compatibilityGrants=[],
             capsulePath=live.session.capsulePath,
-            allowedReadPaths=[live.session.capsulePath],
-            allowedWritePaths=[live.session.capsulePath] + ([live.session.managedHomePath] if live.session.managedHomePath else []),
+            allowedReadPaths=[live.session.capsulePath, private_tmp],
+            allowedWritePaths=[live.session.capsulePath, private_tmp] + ([live.session.managedHomePath] if live.session.managedHomePath else []),
             # This describes the process, independently of restrictions on its built-in tools.
-            networkAllowed=not (sandboxed and network == "proxy-allowlist"),
+            networkAllowed=not (sandboxed and network in {"proxy-allowlist", "offline"}),
             deniedActions=[],
             reason=(
-                "macOS agent sandbox: reads under $HOME and of the original repo denied, writes limited to the capsule. "
+                "macOS agent sandbox: reads of the original project, home and shared temp files restricted. "
+                "Writes limited to the workspace copy, session home, private temp and devices. "
                 "MCP tool calls go through the Constraint Native gateway."
                 if sandboxed
                 else "policy-only: no OS sandbox wraps the agent process. MCP tool calls go through the Constraint Native gateway; "
@@ -461,8 +488,13 @@ class InteractiveSessionsMixin:
                 pass
             live.master_fd = None
 
-    def _fail_interactive_launch(self, session: AgentSession, error: Exception) -> AgentSession:
+    def _stop_interactive_services(self, session: AgentSession) -> None:
         self._stop_broker(session.sessionId)
+        # Never follow a path supplied by the agent or reuse the workspace for temporary files.
+        shutil.rmtree(self._session_dir(session.sessionId) / "tmp", ignore_errors=True)
+
+    def _fail_interactive_launch(self, session: AgentSession, error: Exception) -> AgentSession:
+        self._stop_interactive_services(session)
         error_text = str(error) or error.__class__.__name__
         report = ContainmentReport(
             mode="policy-only",

@@ -36,7 +36,9 @@ Usage:
   constraint-native launch {hermes,codex,claude,openclaw} [--workspace PATH]
     --preview [--json]   Check the project and show the launch plan without starting an agent
     --allow-host HOST    Require a macOS network allowlist. Repeat once per exact hostname.
-    --allow-unsandboxed  Permit policy-only fallback on macOS (incompatible with --allow-host)
+    --offline            Block agent network access and upstream MCP servers on macOS.
+    --include-env-files  Copy .env and .env.* for this launch, including any secrets.
+    --allow-unsandboxed  Permit policy-only fallback on macOS without --allow-host or --offline.
   constraint-native agents run hermes [--workspace PATH] [--task TEXT] [--timeout-seconds N]
   constraint-native <runtime-cli-args>
 

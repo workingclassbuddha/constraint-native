@@ -428,7 +428,7 @@ final class AppStore: ObservableObject {
     launchNetwork.validationIssue(usesTerminal: shouldLaunchInExternalTerminal(selectedSetupAgentId))
   }
 
-  func launchInteractiveAgent(_ agentId: String) async {
+  func launchInteractiveAgent(_ agentId: String, includeEnvFiles: Bool = false) async {
     interactiveRunning = true
     let normalized = normalizedAgentId(agentId)
     selectedSetupAgentId = normalized
@@ -438,7 +438,11 @@ final class AppStore: ObservableObject {
       return
     }
     if shouldLaunchInExternalTerminal(normalized) {
-      openProtectedSessionInTerminal(agentId: normalized)
+      openProtectedSessionInTerminal(agentId: normalized, includeEnvFiles: includeEnvFiles)
+      return
+    }
+    guard !includeEnvFiles else {
+      statusMessage = "Including .env files requires a Terminal launch."
       return
     }
     do {
@@ -495,10 +499,10 @@ final class AppStore: ObservableObject {
     }
   }
 
-  func openProtectedSessionInTerminal(agentId explicitAgentId: String? = nil) {
+  func openProtectedSessionInTerminal(agentId explicitAgentId: String? = nil, includeEnvFiles: Bool = false) {
     let agentId = normalizedAgentId(explicitAgentId ?? interactiveSession?.session.agentId ?? selectedSetupAgentId)
     guard let command = Self.terminalLaunchCommand(
-      repo: runtimeRoot().path, agentId: agentId, workspace: agentRunWorkspace, network: launchNetwork
+      repo: runtimeRoot().path, agentId: agentId, workspace: agentRunWorkspace, network: launchNetwork, includeEnvFiles: includeEnvFiles
     ) else {
       statusMessage = "Check the allowed hosts in Quick Launch."
       return
@@ -1064,13 +1068,15 @@ final class AppStore: ObservableObject {
   }
 
   nonisolated static func terminalLaunchCommand(
-    repo: String, agentId: String, workspace: String, network: TerminalNetworkSettings
+    repo: String, agentId: String, workspace: String, network: TerminalNetworkSettings, includeEnvFiles: Bool = false
   ) -> String? {
     guard let hosts = network.allowedHosts else { return nil }
     var command = "cd \(shellQuote(repo)) && ./bin/constraint-native launch \(shellQuote(agentId)) --workspace \(shellQuote(workspace))"
+    if network.mode == .offline { command += " --offline" }
     for host in hosts {
       command += " --allow-host \(shellQuote(host))"
     }
+    if includeEnvFiles { command += " --include-env-files" }
     return command
   }
 

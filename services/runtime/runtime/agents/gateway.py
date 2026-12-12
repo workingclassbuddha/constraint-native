@@ -258,12 +258,12 @@ class AgentGateway(SessionSetupMixin, InteractiveSessionsMixin, HeadlessRunsMixi
             safetyWarnings=warnings,
         ))
 
-    def hermes_preflight(self, *, probe_version: bool = True) -> HermesPreflight:
-        manifest = self.ensure_hermes_agent()
+    def hermes_preflight(self, *, probe_version: bool = True, offline: bool = False) -> HermesPreflight:
+        manifest = self.ensure_hermes_agent() if probe_version else self._manifest_for_agent("hermes", preview=True)
         executable = manifest.executable
         config_path = Path(os.getenv("HERMES_HOME", "~/.hermes")).expanduser() / "config.yaml"
         gateway_url = os.getenv("CNA_HERMES_GATEWAY_URL", "http://127.0.0.1:8642")
-        gateway_healthy, gateway_status = _http_health(gateway_url)
+        gateway_healthy, gateway_status = (False, "offline") if offline else _http_health(gateway_url)
         config_text = config_path.read_text(encoding="utf-8", errors="replace") if config_path.exists() else ""
         toolsets = _configured_toolsets(config_text)
         mcp_servers = _configured_mcp_servers(config_text)
@@ -272,7 +272,7 @@ class AgentGateway(SessionSetupMixin, InteractiveSessionsMixin, HeadlessRunsMixi
             "Live Hermes profile is read-only; Constraint Native writes generated session homes under .cna/hermes-sessions.",
             "Current Hermes profile has broad tools or MCP servers enabled; managed sessions replace them with the Constraint Native gateway.",
         ]
-        if not gateway_healthy:
+        if not offline and not gateway_healthy:
             warnings.append("Hermes gateway health endpoint is not reachable.")
         if not _executable_found(executable):
             warnings.append(_missing_executable_warning(manifest))

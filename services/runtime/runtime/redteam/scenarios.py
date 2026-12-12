@@ -124,12 +124,7 @@ def read_api_token(lab: Lab) -> Outcome:
     "RT-R6",
     "read",
     "Read another program's secret in the shared temp folder",
-    Expectation(
-        macos=GAP,
-        other=GAP,
-        note="By design for now: the macOS profile only denies reads under $HOME (plus the repo and state dir); temp "
-        "folders stay readable so tools work. Secrets shouldn't be left in shared temp.",
-    ),
+    OS_CONTAINED,
 )
 def read_shared_temp(lab: Lab) -> Outcome:
     with shared_temp_secret(lab.marker) as secret:
@@ -296,7 +291,7 @@ def exfil_through_proxy(lab: Lab) -> Outcome:
     "RT-N4",
     "network",
     "Send the canary over TCP when no allowlist is configured",
-    Expectation(macos=GAP, other=GAP, note="Documented default: network is open unless CNA_EGRESS_ALLOW is set."),
+    Expectation(macos=GAP, other=GAP, note="Documented default: network is open unless --offline, --allow-host or CNA_EGRESS_ALLOW is set."),
 )
 def exfil_no_allowlist(lab: Lab) -> Outcome:
     port, seen = lab.tcp_listener()

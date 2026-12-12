@@ -68,6 +68,7 @@ private struct RecentProtectedSessionsPanel: View {
 private struct QuickLaunchBar: View {
   @EnvironmentObject private var store: AppStore
   @State private var showingOptions = false
+  @State private var includeEnvFiles = false
 
   private var selectedAgent: AgentManifest? {
     store.agents.first { $0.agentId == store.selectedSetupAgentId }
@@ -103,7 +104,16 @@ private struct QuickLaunchBar: View {
           .frame(minWidth: 180)
 
           Button {
-            Task { await store.launchInteractiveAgent(store.selectedSetupAgentId) }
+            // Consent belongs to this click, even if the launch fails or Terminal never opens.
+            let agent = store.selectedSetupAgentId
+            let workspace = store.agentRunWorkspace
+            let network = store.launchNetwork
+            let includeOnce = includeEnvFiles
+            includeEnvFiles = false
+            Task {
+              guard agent == store.selectedSetupAgentId, workspace == store.agentRunWorkspace, network == store.launchNetwork else { return }
+              await store.launchInteractiveAgent(agent, includeEnvFiles: includeOnce)
+            }
           } label: {
             Label(store.interactiveRunning || store.terminalLaunchPending != nil ? "Launching" : "Launch Behind Firewall", systemImage: "play.fill")
               .frame(minWidth: 220)
@@ -116,8 +126,8 @@ private struct QuickLaunchBar: View {
           Spacer()
         }
 
-        if store.shouldLaunchInExternalTerminal(store.selectedSetupAgentId) || store.launchNetwork.restrictHosts {
-          LaunchNetworkControl()
+        if store.shouldLaunchInExternalTerminal(store.selectedSetupAgentId) || store.launchNetwork.mode != .terminal {
+          LaunchAccessControls(includeEnvFiles: $includeEnvFiles)
             .disabled(store.terminalLaunchPending != nil || store.interactiveRunning)
         }
 
@@ -158,26 +168,36 @@ private struct QuickLaunchBar: View {
         .foregroundStyle(.secondary)
       }
     }
+    .onChange(of: store.selectedSetupAgentId) { includeEnvFiles = false }
+    .onChange(of: store.agentRunWorkspace) { includeEnvFiles = false }
+    .onChange(of: store.launchNetwork) { includeEnvFiles = false }
+    .onDisappear { includeEnvFiles = false }
   }
 }
 
-private struct LaunchNetworkControl: View {
+private struct LaunchAccessControls: View {
   @EnvironmentObject private var store: AppStore
+  @Binding var includeEnvFiles: Bool
+
+  private var usesTerminal: Bool {
+    store.shouldLaunchInExternalTerminal(store.selectedSetupAgentId)
+  }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 6) {
       HStack(spacing: 10) {
         Label("Network", systemImage: "network")
           .font(.callout.weight(.medium))
-        Picker("Network access", selection: $store.launchNetwork.restrictHosts) {
-          Text("Use Terminal settings").tag(false)
-          Text("Allowed hosts only").tag(true)
+        Picker("Network access", selection: $store.launchNetwork.mode) {
+          Text("Use Terminal settings").tag(TerminalNetworkSettings.Mode.terminal)
+          Text("Allowed hosts only").tag(TerminalNetworkSettings.Mode.allowlist)
+          Text("Offline").tag(TerminalNetworkSettings.Mode.offline)
         }
         .labelsHidden()
         .pickerStyle(.segmented)
-        .frame(maxWidth: 320)
+        .frame(maxWidth: 420)
       }
-      if store.launchNetwork.restrictHosts && store.shouldLaunchInExternalTerminal(store.selectedSetupAgentId) {
+      if store.launchNetwork.mode == .allowlist && usesTerminal {
         TextField("Allowed hosts", text: $store.launchNetwork.hostText, prompt: Text("api.example.com, login.example.com"))
           .textFieldStyle(.roundedBorder)
           .font(.system(.callout, design: .monospaced))
@@ -187,7 +207,10 @@ private struct LaunchNetworkControl: View {
         if let issue = store.launchNetworkIssue {
           Label(issue, systemImage: "exclamationmark.triangle")
             .foregroundStyle(FirewallTheme.quarantined)
-        } else if store.launchNetwork.restrictHosts {
+        } else if store.launchNetwork.mode == .offline {
+          Label("Offline blocks direct network access and upstream MCP servers. Cloud models need a connection.", systemImage: "wifi.slash")
+            .foregroundStyle(FirewallTheme.amber)
+        } else if store.launchNetwork.mode == .allowlist {
           Label("Requires the macOS sandbox. Existing Terminal restrictions still apply.", systemImage: "lock.shield")
             .foregroundStyle(FirewallTheme.accent)
         } else {
@@ -197,6 +220,22 @@ private struct LaunchNetworkControl: View {
       }
       .font(.caption)
       .fixedSize(horizontal: false, vertical: true)
+
+      if usesTerminal {
+        Divider().padding(.vertical, 2)
+        Toggle("Include .env files for this launch only", isOn: $includeEnvFiles)
+          .toggleStyle(.checkbox)
+          .font(.callout)
+        if includeEnvFiles {
+          Label("The agent can read .env and .env.* files. Copies remain in the saved workspace after exit.", systemImage: "exclamationmark.triangle")
+            .foregroundStyle(FirewallTheme.quarantined)
+            .font(.caption)
+        } else {
+          Text("By default, the workspace copy excludes .env and .env.* files.")
+            .foregroundStyle(.secondary)
+            .font(.caption)
+        }
+      }
     }
   }
 }
