@@ -133,6 +133,17 @@ struct ProofVerificationResult: Decodable {
   /// True only when a signed seal shows no events were removed from the end. Optional so older runtimes decode.
   let complete: Bool?
   let sealedAt: String?
+  let verifiedFiles: [String]?
+
+  var coversReport: Bool {
+    valid && verifiedFiles?.contains("manifest.json") == true && verifiedFiles?.contains("report.md") == true
+  }
+
+  var scopeDescription: String {
+    guard valid else { return reason }
+    guard coversReport, let files = verifiedFiles else { return "Event record only" }
+    return "\(files.count) files verified"
+  }
 }
 
 struct SetupCheck: Identifiable, Decodable {

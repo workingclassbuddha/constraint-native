@@ -237,6 +237,7 @@ import Testing
   }
   """.data(using: .utf8)!)
   #expect(verification.publicVerifiable)
+  #expect(verification.scopeDescription == "Event record only")
 
   let preset = try JSONDecoder().decode(PolicyPreset.self, from: """
   {
@@ -836,6 +837,19 @@ import Testing
   #expect(TerminalLaunchMatcher.matches(session, agentId: "codex-cli", startedAfter: startedAt))
   #expect(!TerminalLaunchMatcher.matches(session, agentId: "hermes", startedAfter: startedAt))
   #expect(!TerminalLaunchMatcher.matches(session, agentId: "codex-cli", startedAfter: Date(timeInterval: 10, since: startedAt)))
+}
+
+@Test func proofScopeShowsOnlyAuthenticatedFiles() throws {
+  let result = try JSONDecoder().decode(ProofVerificationResult.self, from: Data("""
+  {
+    "valid": true, "checkedEvents": 2, "reason": "valid", "signatureAlgorithm": "ed25519",
+    "publicVerifiable": true, "tampered": false, "verifiedFiles": [
+      "manifest.json", "path.json", "report.md", "summary.json", "verification-key.json", "policy-bundle.json"
+    ]
+  }
+  """.utf8))
+  #expect(result.coversReport)
+  #expect(result.scopeDescription == "6 files verified")
 }
 
 @Test func terminalLaunchMatcherAcceptsRuntimeFractionalTimestamps() throws {
