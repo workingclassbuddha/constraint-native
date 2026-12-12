@@ -47,14 +47,14 @@ def _verify(args: argparse.Namespace) -> None:
     if args.verify_command != "proof":
         raise SystemExit(f"unknown verify command: {args.verify_command}")
     keys = list(args.key)
-    for key_file in args.key_file:
-        data = json.loads(Path(key_file).expanduser().read_text(encoding="utf-8"))
-        if not isinstance(data, dict) or not isinstance(data.get("publicKey"), str):
-            raise SystemExit(f"key file has no publicKey: {key_file}")
-        keys.append(data["publicKey"])
     try:
+        for key_file in args.key_file:
+            data = json.loads(Path(key_file).expanduser().read_text(encoding="utf-8"))
+            if not isinstance(data, dict) or not isinstance(data.get("publicKey"), str) or not data["publicKey"].strip():
+                raise SystemExit(f"key file has no publicKey: {key_file}")
+            keys.append(data["publicKey"])
         result = verify_proof_file(args.path, trusted_keys=keys or None, trusted_fingerprints=list(args.fingerprint) or None)
-    except ValueError as exc:
+    except (OSError, ValueError) as exc:
         raise SystemExit(str(exc)) from exc
     print(json.dumps(result.model_dump(mode="json", by_alias=True), indent=2))
     if not result.valid:
@@ -104,7 +104,7 @@ def _report(args: argparse.Namespace) -> None:
     try:
         result = export_proof_report(
             RunStore(),
-            ProofReportRequest(pathKey=args.path_key, outDir=args.out, includeRawJson=not args.no_raw_json),
+            ProofReportRequest(pathKey=args.path_key, outDir=args.out or ".cna/reports", includeRawJson=not args.no_raw_json),
         )
         print(json.dumps(result.model_dump(mode="json", by_alias=True), indent=2))
     except FileNotFoundError as exc:

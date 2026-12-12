@@ -34,6 +34,8 @@ from .environment import _agent_process_env, _redact_text
 from .adapters import LaunchContext, adapter_for
 from .discovery import _executable_env_var_for_manifest
 from .errors import AgentGatewayError
+from .launch import LaunchPreview, launch_hosts
+from .session_summary import show_session_summary
 
 
 
@@ -66,29 +68,32 @@ def _attached_containment_banner(setup) -> str:
     containment = setup.session.containment
     if containment is not None and containment.osSandbox == "macos-sandbox":
         lines = [
-            "macOS sandbox applied: reads of your home folder and the original repo are denied except the capsule; "
-            "writes stay inside the session. MCP tools go through the Constraint Native gateway.",
+            "macOS sandbox applied. The agent works in a copy. MCP tools go through the Constraint Native gateway.",
         ]
     else:
         lines = ["MCP tools go through the Constraint Native gateway; there is no OS sandbox around the agent (policy-only)."]
-    if setup.egress is not None:
-        lines.append("Network: only allowlisted hosts, through the per-session egress proxy.")
+    if setup.egress is None:
+        lines.append("Network: open. The agent process can reach any host.")
+    elif containment and containment.osSandbox == "macos-sandbox" and containment.network == "proxy-allowlist":
+        hosts = ", ".join(setup.egress.allowed_hosts)
+        lines.append("Network: macOS enforces the proxy allowlist. Hosts: " + (hosts if hosts.isprintable() else ascii(hosts)))
     else:
-        lines.append("Network: open. The agent process can reach any host (set CNA_EGRESS_ALLOW to restrict it).")
+        lines.append("Network: advisory proxy only. The agent can still connect directly.")
     return "\n".join(lines)
 
 
 class InteractiveSessionsMixin:
     """Interactive (PTY) agent sessions: start or attach, input and resize, output, and finishing exactly once."""
 
-    def _preflight_interactive_launch(self, manifest: AgentManifest, request: InteractiveAgentStartRequest) -> None:
+    def _preflight_interactive_launch(self, manifest: AgentManifest, request: InteractiveAgentStartRequest) -> LaunchPreview:
         """Refuse a launch that would fail, before any approval, session record or capsule is created."""
         if not manifest.enabled:
             raise AgentGatewayError(f"agent is disabled: {manifest.agentId}")
         if manifest.adapter == "openclaw-gateway":
             raise AgentGatewayError("OpenClaw needs a registered launch command before it can run as an interactive contained session")
-        # A missing agent program is left to the launch itself, which records a failed session the app can show.
-        self._checked_workspace(request.workspace)
+        hosts = launch_hosts(request.allowedHosts, request.allowUnsandboxed)
+        workspace = self._checked_workspace(request.workspace, scan=False)
+        plan = self._workspace_plan(workspace)
         if manifest.adapter == "claude-code-cli" and not os.getenv("ANTHROPIC_API_KEY"):
             raise AgentGatewayError(
                 "ANTHROPIC_API_KEY isn't set. Protected Claude Code sessions run in --bare mode, which signs in only "
@@ -97,10 +102,37 @@ class InteractiveSessionsMixin:
                 "reopen the app)."
             )
 
-    def start_interactive_session(self, agent_id: str, request: InteractiveAgentStartRequest) -> InteractiveAgentSessionResult:
-        manifest = self._manifest_for_agent(agent_id)
-        self._preflight_interactive_launch(manifest, request)
+        mac = agent_sandbox.macos_sandbox_expected()
+        available = mac and agent_sandbox.sandbox_exec_path() is not None
+        if mac and not available and not request.allowUnsandboxed:
+            raise AgentGatewayError("macOS sandbox-exec is unavailable. Launch refused unless allowUnsandboxed is explicitly enabled.")
+        sandbox = "policy-only"
+        if available:
+            sandbox = "macOS required" if not request.allowUnsandboxed else "macOS requested, policy-only fallback permitted"
+        network = "open"
+        if hosts:
+            network = "allowlist required" if available and not request.allowUnsandboxed else "proxy only, enforcement not guaranteed"
+        return LaunchPreview(
+            agent=manifest.agentId,
+            workspace=str(workspace),
+            files=sum(entry.kind == "file" for entry in plan),
+            links=sum(entry.kind == "link" for entry in plan),
+            envFiles=sum(entry.kind == "file" and (entry.relative.name == ".env" or entry.relative.name.startswith(".env.")) for entry in plan),
+            executableFound=bool(shutil.which(manifest.executable)),
+            sandbox=sandbox,
+            network=network,
+            allowedHosts=hosts,
+            nativeTools=adapter_for(manifest.adapter).containment().nativeTools,
+        )
 
+    def preview_interactive_session(self, agent_id: str, request: InteractiveAgentStartRequest) -> LaunchPreview:
+        manifest = self._manifest_for_agent(agent_id, preview=True)
+        return self._preflight_interactive_launch(manifest, request)
+
+    def _prepare_interactive_launch(self, agent_id: str, request: InteractiveAgentStartRequest, *, attached: bool):
+        """Both Terminal and PTY launches must enforce the same per-session restrictions."""
+        manifest = self._manifest_for_agent(agent_id)
+        preview = self._preflight_interactive_launch(manifest, request)
         approval_id = approve_immediately(
             self.store,
             f"agent:{manifest.agentId}",
@@ -119,7 +151,7 @@ class InteractiveSessionsMixin:
 
         profile = AgentRunProfile(
             task=request.task,
-            workspace=request.workspace,
+            workspace=preview.workspace,
             policy=request.policy,
             approvalId=approval_id,
             useFixtureAgent=False,
@@ -129,9 +161,10 @@ class InteractiveSessionsMixin:
         setup = self._prepare_agent_session(
             manifest,
             profile,
-            launched_from=request.launchedFrom,
+            launched_from="terminal" if attached else request.launchedFrom,
             grant_max_calls=1000,
             interactive=True,
+            allowed_hosts=preview.allowedHosts,
         )
 
         try:
@@ -140,7 +173,25 @@ class InteractiveSessionsMixin:
             if setup.egress is not None:
                 env |= setup.egress.client_env()
             command, sandboxed_session = self._apply_agent_sandbox(setup, manifest, command, allow_unsandboxed=request.allowUnsandboxed)
-            setup = replace(setup, session=sandboxed_session)
+            containment = sandboxed_session.containment
+            sandboxed = containment is not None and containment.osSandbox == "macos-sandbox"
+            if request.allowedHosts is not None and (not sandboxed or containment.network != "proxy-allowlist" or setup.egress is None):
+                raise AgentGatewayError("Could not enforce the requested network allowlist. Launch cancelled.")
+            if outer and not sandboxed:
+                # The command must match the effective sandbox, even after a permitted fallback.
+                command = adapter_for(manifest.adapter).interactive_command(LaunchContext(command[0], manifest, setup.capsule_workspace, setup.managed_config, False))
+            return manifest, replace(setup, session=sandboxed_session), command, env
+        except Exception as exc:
+            failed = self._fail_interactive_launch(setup.session, exc)
+            if attached:
+                show_session_summary(self.store, failed)
+            if isinstance(exc, AgentGatewayError):
+                raise
+            raise AgentGatewayError(f"failed to launch interactive {manifest.name} session: {exc}") from exc
+
+    def start_interactive_session(self, agent_id: str, request: InteractiveAgentStartRequest) -> InteractiveAgentSessionResult:
+        manifest, setup, command, env = self._prepare_interactive_launch(agent_id, request, attached=False)
+        try:
             process, master_fd = self._spawn_interactive_process(command, setup.capsule_workspace, env, request.rows, request.cols)
         except Exception as exc:
             self._fail_interactive_launch(setup.session, exc)
@@ -148,72 +199,28 @@ class InteractiveSessionsMixin:
                 raise
             raise AgentGatewayError(f"failed to launch interactive {manifest.name} session: {exc}") from exc
         live = _InteractiveProcess(session=setup.session, process=process, master_fd=master_fd)
-        live.append("system", f"Protected {manifest.name} session started in {setup.capsule_workspace}\n")
+        live.append("system", f"Protected {manifest.name} session started in {setup.capsule_workspace}\n{_attached_containment_banner(setup)}\n")
         self._interactive[setup.session.sessionId] = live
         self._start_output_readers(live)
         return InteractiveAgentSessionResult(session=setup.session, output=live.events_after(0))
 
     def run_attached_interactive_session(self, agent_id: str, request: InteractiveAgentStartRequest) -> AgentSession:
-        manifest = self._manifest_for_agent(agent_id)
-        self._preflight_interactive_launch(manifest, request)
-
-        approval_id = approve_immediately(
-            self.store,
-            f"agent:{manifest.agentId}",
-            "agent.session.start",
-            f"Launch {manifest.name} behind the Constraint Native firewall",
-            ["agent", "containment", "interactive"],
-        ).approvalId
-        require_approved(
-            self.store,
-            f"agent:{manifest.agentId}",
-            "agent.session.start",
-            approval_id,
-            f"Launch {manifest.name} behind the Constraint Native firewall",
-            ["agent", "containment", "interactive"],
-        )
-
-        profile = AgentRunProfile(
-            task=request.task,
-            workspace=request.workspace,
-            policy=request.policy,
-            approvalId=approval_id,
-            useFixtureAgent=False,
-            useLiveModel=request.useLiveModel,
-            canaryDrill=request.canaryDrill,
-        )
-        setup = self._prepare_agent_session(
-            manifest,
-            profile,
-            launched_from="terminal",
-            grant_max_calls=1000,
-            interactive=True,
-        )
-
-        try:
-            outer = agent_sandbox.macos_sandbox_expected() and agent_sandbox.sandbox_exec_path() is not None
-            command, env = self._interactive_command_and_env(manifest, profile, setup.capsule_workspace, setup.managed_home, setup.managed_config, setup.path_key, setup.grant.grantId, setup.canaries, outer_sandbox=outer)
-            if setup.egress is not None:
-                env |= setup.egress.client_env()
-            command, sandboxed_session = self._apply_agent_sandbox(setup, manifest, command, allow_unsandboxed=request.allowUnsandboxed)
-            setup = replace(setup, session=sandboxed_session)
-        except Exception as exc:
-            self._fail_interactive_launch(setup.session, exc)
-            if isinstance(exc, AgentGatewayError):
-                raise
-            raise AgentGatewayError(f"failed to launch interactive {manifest.name} session: {exc}") from exc
+        manifest, setup, command, env = self._prepare_interactive_launch(agent_id, request, attached=True)
         print(f"Starting protected {manifest.name} session...", flush=True)
-        print(f"Protected {manifest.name} session started: {setup.session.sessionId}", flush=True)
+        source = str(setup.workspace)
+        print("Source workspace: " + (source if source.isprintable() else ascii(source)), flush=True)
         print(f"Capsule workspace: {setup.capsule_workspace}", flush=True)
         print("The agent starts in a copy of your workspace (the capsule). Use it normally below.", flush=True)
         print(_attached_containment_banner(setup), flush=True)
         try:
             process = subprocess.Popen(command, cwd=str(setup.capsule_workspace), env=env)
         except Exception as exc:
-            self._fail_interactive_launch(setup.session, exc)
+            failed = self._fail_interactive_launch(setup.session, exc)
+            show_session_summary(self.store, failed)
             if isinstance(exc, AgentGatewayError):
                 raise
             raise AgentGatewayError(f"failed to launch interactive {manifest.name} session: {exc}") from exc
+        print(f"Protected {manifest.name} session started: {setup.session.sessionId}", flush=True)
         attached = _InteractiveProcess(session=setup.session, process=process, master_fd=None)
         try:
             process.wait()
@@ -222,8 +229,8 @@ class InteractiveSessionsMixin:
                 process.terminate()
             process.wait()
         self._finish_interactive_session(attached)
+        show_session_summary(self.store, attached.session)
         if attached.session.exitCode not in (0, None):
-            print("The protected session launched; the agent exited with an error inside the session.", flush=True)
             print("If this was an auth/provider error, re-authenticate that agent and launch again.", flush=True)
         return attached.session
 
@@ -403,9 +410,9 @@ class InteractiveSessionsMixin:
             compatibilityGrants=[],
             capsulePath=live.session.capsulePath,
             allowedReadPaths=[live.session.capsulePath],
-            allowedWritePaths=[live.session.capsulePath, str(self.workspace_root / ".cna")],
-            # True when the agent could open direct connections (no OS-enforced allowlist).
-            networkAllowed=network not in {"proxy-allowlist", "agent-sandbox-blocked", "none-via-tools"},
+            allowedWritePaths=[live.session.capsulePath] + ([live.session.managedHomePath] if live.session.managedHomePath else []),
+            # This describes the process, independently of restrictions on its built-in tools.
+            networkAllowed=not (sandboxed and network == "proxy-allowlist"),
             deniedActions=[],
             reason=(
                 "macOS agent sandbox: reads under $HOME and of the original repo denied, writes limited to the capsule. "

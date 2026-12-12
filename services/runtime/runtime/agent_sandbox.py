@@ -1,6 +1,6 @@
 """macOS sandbox around interactive agent processes.
 
-Profile shape: ``(allow default)`` plus targeted denies. Reads of $HOME (and the repo, wherever it is) are denied,
+Profile shape: ``(allow default)`` plus targeted denies. Reads of $HOME, the installation and the source project are denied,
 then only the session's capsule, managed home and the agent's own install directories are re-allowed; secrets are
 re-denied after every allow. Writes are limited to the session, temp dirs and /dev. When an egress allowlist is
 configured, all direct network is denied except the session's MCP broker socket and egress proxy port.
@@ -21,7 +21,7 @@ from pathlib import Path
 from .sandbox import _sandbox_path
 from .sandbox import unix_socket_allow_rule as _unix_socket_allow_rule
 
-PROFILE_VERSION = "agent-sandbox/1"
+PROFILE_VERSION = "agent-sandbox/2"
 
 # Re-denied after the allows, in case an allowed prefix is broader than intended.
 HOME_SECRET_DIRS = (".ssh", ".aws", ".gnupg", ".config/gcloud", ".kube", ".docker", "Library/Keychains")
@@ -41,6 +41,7 @@ class AgentSandboxSpec:
     read_prefixes: list[Path] = field(default_factory=list)
     broker_socket: Path | None = None
     egress_port: int | None = None
+    source_workspace: Path | None = None
 
 
 # -- environment probes (monkeypatchable in tests) -----------------------------------------------
@@ -133,17 +134,13 @@ def _resolved(path: Path) -> Path:
     return Path(os.path.realpath(path))
 
 
-def _within(path: Path, root: Path) -> bool:
-    try:
-        return _resolved(path).is_relative_to(_resolved(root))
-    except ValueError:
-        return False
-
-
 def build_agent_profile(spec: AgentSandboxSpec) -> str:
     home = _resolved(spec.home)
     state_dir = _resolved(spec.state_dir)
     repo = _resolved(spec.repo_root)
+    # With a linked CLI the installation and the project being copied can be on different volumes.
+    roots = tuple(dict.fromkeys((repo, _resolved(spec.source_workspace or repo))))
+    session_dirs = [spec.capsule, *([spec.managed_home] if spec.managed_home else [])]
 
     def quote(path: Path) -> str:
         return _sandbox_path(_resolved(path))
@@ -153,19 +150,17 @@ def build_agent_profile(spec: AgentSandboxSpec) -> str:
         f"; {PROFILE_VERSION}",
         "(allow default)",
         "",
-        "; reads: deny the user's home (and the repo / state dir wherever they live), then re-allow the session",
-        f'(deny file-read* (subpath "{quote(home)}"))',
+        "; reads: protect the home, installation, source and state, with narrow session and runtime exceptions",
     ]
-    if not _within(repo, home):
-        lines.append(f'(deny file-read* (subpath "{quote(repo)}"))')
-    if not _within(state_dir, home):
-        lines.append(f'(deny file-read* (subpath "{quote(state_dir)}"))')
+    # Apply broad rules first. An interpreter prefix containing the project must not reopen it,
+    # but a runtime inside the project still needs its own narrower grant. A tie goes to deny.
+    reads = {_resolved(path): "allow" for path in [*session_dirs, *spec.read_prefixes]}
+    reads.update(dict.fromkeys((home, state_dir, *roots), "deny"))
+    for path in sorted(reads, key=lambda p: len(p.parts)):
+        lines.append(f'({reads[path]} file-read* (subpath "{_sandbox_path(path)}"))')
     lines.append("(allow file-read-metadata)")
-    allowed_reads = [spec.capsule, *([spec.managed_home] if spec.managed_home else []), *spec.read_prefixes]
-    for path in allowed_reads:
-        lines.append(f'(allow file-read* (subpath "{quote(path)}"))')
     lines.append("; secrets re-denied after every allow")
-    for secret in [state_dir / "trust", state_dir / "api-token", repo / ".cna", *(home / name for name in HOME_SECRET_DIRS)]:
+    for secret in [state_dir / "trust", state_dir / "api-token", *(root / ".cna" for root in roots), *(home / name for name in HOME_SECRET_DIRS)]:
         lines.append(f'(deny file-read* (subpath "{quote(secret)}"))')
 
     lines += [
@@ -175,11 +170,13 @@ def build_agent_profile(spec: AgentSandboxSpec) -> str:
         '(deny process-exec (literal "/usr/bin/security"))',
     ]
     lines += ["", "; writes: the session, temp dirs and devices only", "(deny file-write*)"]
-    for path in [spec.capsule, *([spec.managed_home] if spec.managed_home else []), Path("/private/tmp"), Path("/private/var/folders"), Path("/dev")]:
-        lines.append(f'(allow file-write* (subpath "{_sandbox_path(path) if str(path).startswith(("/private", "/dev")) else quote(path)}"))')
-    if not _within(spec.capsule, repo):
-        # The real repo is never writable, even if it happens to sit under an allowed temp dir.
-        lines.append(f'(deny file-write* (subpath "{quote(repo)}"))')
+    for shared_dir in ("/private/tmp", "/private/var/folders", "/dev"):
+        lines.append(f'(allow file-write* (subpath "{shared_dir}"))')
+    for root in roots:
+        # Projects may themselves live under a temp directory.
+        lines.append(f'(deny file-write* (subpath "{_sandbox_path(root)}"))')
+    for path in session_dirs:
+        lines.append(f'(allow file-write* (subpath "{quote(path)}"))')
 
     if spec.egress_port is not None:
         lines += ["", "; network: nothing direct; only the MCP broker and the egress proxy", "(deny network*)"]

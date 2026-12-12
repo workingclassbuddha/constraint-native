@@ -748,6 +748,8 @@ class InteractiveAgentStartRequest(APIModel):
     launchedFrom: Literal["app", "terminal", "api"] = "api"
     # On macOS, launches are refused if the OS sandbox can't be applied, unless this is set.
     allowUnsandboxed: bool = False
+    # Explicit hosts always require OS enforcement and can only narrow the environment allowlist.
+    allowedHosts: list[str] | None = None
 
 
 class InteractiveAgentInputRequest(APIModel):
@@ -1151,11 +1153,16 @@ class ProofBundleManifest(APIModel):
     unsafeRawPathOmittedReason: str | None = None
     createdAt: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     redactions: list[str] = Field(default_factory=list)
+    # Version 2 seals require the same signer to authenticate the manifest and exact file bytes.
+    fileHashes: dict[str, str] = Field(default_factory=dict)
+    signature: str | None = None
 
 
 class ProofVerificationResult(APIModel):
     valid: bool
     checkedEvents: int = 0
+    # A standalone path or a legacy seal cannot authenticate adjacent reports.
+    verifiedFiles: list[str] = Field(default_factory=list)
     reason: str
     pathKey: str | None = None
     signatureAlgorithm: str = "unknown"

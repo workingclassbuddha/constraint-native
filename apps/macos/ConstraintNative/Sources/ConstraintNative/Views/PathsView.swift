@@ -122,14 +122,14 @@ struct PathsView: View {
           }
         }
 
-        if let report = store.proofReportResult {
+        if let report = store.proofReportResult, report.pathKey == store.selectedPathKey {
           CockpitPanel(title: "Proof Bundle", systemImage: "doc.badge.gearshape") {
             StatusLine(title: "report", value: report.reportPath, systemImage: "doc.text", tint: FirewallTheme.gold)
             StatusLine(title: "canonical path", value: report.pathJsonPath ?? "path.json missing", systemImage: "signature", tint: report.pathJsonPath == nil ? FirewallTheme.denied : FirewallTheme.verified)
             StatusLine(title: "redacted display", value: report.pathRedactedJsonPath ?? "none", systemImage: "eye.slash", tint: report.pathRedactedJsonPath == nil ? .secondary : FirewallTheme.quarantined)
             StatusLine(title: "verification key", value: report.verificationKeys?.first?.fingerprint ?? report.verificationKeyPath ?? "not exported", systemImage: "key.viewfinder", tint: report.verificationKeys?.first?.fingerprint == nil ? .secondary : FirewallTheme.electric)
-            let verification = store.proofVerificationResult ?? report.verification
-            StatusLine(title: "offline verify", value: verification?.valid == true ? "verified" : (verification?.reason ?? "not run"), systemImage: verification?.valid == true ? "checkmark.seal" : "xmark.seal", tint: verification?.valid == true ? FirewallTheme.allowed : FirewallTheme.quarantined)
+            ProofFileStatus(result: store.proofVerificationResult)
+            Button("Verify files again") { Task { await store.verifyExportedProofReport() } }
           }
         }
 

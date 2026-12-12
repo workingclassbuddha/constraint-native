@@ -8,7 +8,7 @@ Constraint Native provides strongest guarantees when it owns the launch boundary
 
 - the agent is launched by Constraint Native
 - the agent receives a managed home/config under `.cna`
-- work happens inside `.cna/agent-sessions/{sessionId}/workspace`
+- work happens inside `<state dir>/sessions/<repo hash>/{sessionId}/workspace`
 - MCP/tool/file/network actions route through the local gateway and policy engine
 - proof events are signed and exportable for offline verification
 
@@ -63,7 +63,7 @@ constraint-native launch codex
 constraint-native launch claude
 ```
 
-**macOS sandbox.** On macOS every interactive agent is launched under a per-session `sandbox-exec` profile: reads of your home folder and the repo are denied except the session capsule, the agent's managed home and its own install directories; the key, API token, `<repo>/.cna`, `~/.ssh`, `~/.aws`, Keychains and similar are re-denied after every allow, and the agent can't run `/usr/bin/security` (on macOS, Keychain items made with that tool are readable without a prompt by anything that runs it); writes are limited to the session, temp dirs and `/dev`, and the real repo is never writable. When `CNA_EGRESS_ALLOW` is set, direct network is denied too, leaving only the MCP broker and the egress proxy, so the allowlist becomes enforced. The profile is checked with `sandbox-exec` before launch and its SHA-256 is signed into the session's path. If the sandbox can't be applied, the launch is **refused** unless you pass `--allow-unsandboxed` (`allowUnsandboxed`), which is recorded in the session. Seatbelt rules that couldn't be verified off macOS are probed at runtime, never assumed. Other platforms stay policy-only until a Linux runner exists.
+**macOS sandbox.** On macOS every interactive agent is launched under a per-session `sandbox-exec` profile: reads of your home folder and the repo are denied except the session capsule, the agent's managed home and its own install directories; the key, API token, `<repo>/.cna`, `~/.ssh`, `~/.aws`, Keychains and similar are re-denied after every allow, and the agent can't run `/usr/bin/security` (on macOS, Keychain items made with that tool are readable without a prompt by anything that runs it); writes are limited to the session, temp dirs and `/dev`, and the real repo is never writable. With a host allowlist, direct network is denied too, leaving only the MCP broker and the egress proxy, so the allowlist becomes enforced. The profile is checked with `sandbox-exec` before launch and its SHA-256 is signed into the session's path. If the sandbox can't be applied, the launch is **refused** unless you pass `--allow-unsandboxed` (`allowUnsandboxed`), which is recorded in the session. Seatbelt rules that couldn't be verified off macOS are probed at runtime, never assumed. Other platforms stay policy-only until a Linux runner exists.
 
 What each launch contains without the macOS sandbox (also recorded on every session as `containment`, with the evidence in `basis`; under the sandbox, sessions record `osSandbox: macos-sandbox` and capsule-only reads and writes):
 
@@ -76,15 +76,19 @@ What each launch contains without the macOS sandbox (also recorded on every sess
 
 Built-in tools that aren't routed through the gateway are neither blocked by Constraint Native nor recorded in the proof.
 
-**Network egress broker (opt-in, advisory).** Set `CNA_EGRESS_ALLOW` to a comma-separated host list (exact names, or `*.example.com` for subdomains) and each interactive session gets a per-session CONNECT proxy on `127.0.0.1` with its own credential. The agent's `HTTPS_PROXY`/`HTTP_PROXY` point at it; it tunnels only to listed hosts, refuses everything else (including plain HTTP), and records every attempt, plus byte counts per tunnel, as signed path events. On macOS the agent sandbox then denies direct connections, so the allowlist is enforced (red-team RT-N1, RT-N2: blocked; RT-N3, RT-N5: blocked and recorded). Off macOS it is **advisory**, because a process can ignore proxy settings, and sessions say so (`network: proxy-allowlist-advisory`). No hostnames are assumed for any agent; you choose the list.
+**Per-launch restrictions.** The CLI’s repeatable `--allow-host`, the macOS app’s **Allowed hosts only** option and the interactive API’s `allowedHosts` all require OS enforcement. Exact hostnames can narrow the environment list. They cannot expand it. The runtime checks the sandbox and the proxy before starting the agent. The signed launch event records the requested proxy hosts, and the signed sandbox event records the effective list. The profile covers the source project and the runtime installation separately, including when the project is outside the home directory.
 
-**When network is open.** Without `CNA_EGRESS_ALLOW`, network is **open** for the agent process, sandboxed or not: it can connect to any host (RT-N4 is a documented gap). Claude Code still has no network *tools* (`network: none-via-tools`), but the CLI process talks to its model provider and could talk to anything else. The attached-terminal banner prints `Network: open` in this case. Set an allowlist that includes the agent's provider (for example `api.anthropic.com`) to close it; agents that need other hosts will fail until those are listed.
+**Network egress broker (opt-in).** Set `CNA_EGRESS_ALLOW` to a comma-separated host list (exact names, or `*.example.com` for subdomains) and each interactive session gets a per-session CONNECT proxy on `127.0.0.1` with its own credential. The agent's `HTTPS_PROXY`/`HTTP_PROXY` point at it; it tunnels only to listed hosts, refuses everything else (including plain HTTP), and records every attempt, plus byte counts per tunnel, as signed path events. On macOS the agent sandbox then denies direct connections, so the allowlist is enforced (red-team RT-N1, RT-N2: blocked; RT-N3, RT-N5: blocked and recorded). Off macOS it is **advisory**, because a process can ignore proxy settings, and sessions say so (`network: proxy-allowlist-advisory`). No hostnames are assumed for any agent; you choose the list.
+
+**When network is open.** Without `--allow-host` or `CNA_EGRESS_ALLOW`, network is **open** for the agent process, sandboxed or not: it can connect to any host (RT-N4 is a documented gap). Claude Code still has no network *tools* (`network: none-via-tools`), but the CLI process talks to its model provider and could talk to anything else. The attached-terminal banner prints `Network: open` in this case. Set an allowlist that includes the agent's provider (for example `api.anthropic.com`) to close it; agents that need other hosts will fail until those are listed.
 
 OpenClaw starts as a gateway-mediated adapter because no `openclaw` executable is assumed on `PATH`. Full OpenClaw containment requires registering an explicit launch command and enabling live OpenClaw runs.
 
 ## Proof Boundary
 
 New proof paths use Ed25519 event signatures and previous-signature links. Exported proof bundles can be verified offline, and verification trusts only pinned keys: the local keyring on the producing machine, or a key or fingerprint the verifier supplies (`--key`, `--key-file`, `--fingerprint`). Keys embedded in a bundle are never trusted on their own. A key change mid-chain verifies only if the new key is pinned too, and bundles must carry a `rootHash`.
+
+Full exports use a v2 seal and an Ed25519-signed manifest. Verification checks the manifest with the pinned seal key and compares its SHA-256 hashes against fixed filenames inside the bundle. The path digest includes the seal. A standalone record and older v1 sealed bundles retain record-only verification. Check `verifiedFiles` for the scope. The policy file is a snapshot at export time. Only recorded decisions establish which rules were applied during a run.
 
 Only the runtime signs. The MCP server an agent launches is a relay that knows just a Unix socket path (0600, in the private state dir) and a per-session token. The runtime-side broker decides, executes, removes secrets from event data, signs and records; the token can't append arbitrary events, and it's revoked when the session ends. If the broker is unreachable, tool calls fail closed and nothing runs. The legacy self-signing `mcp stdio-gateway` is disabled unless `CNA_ALLOW_LEGACY_GATEWAY=1`.
 
@@ -96,7 +100,7 @@ The installed app keeps its runtime in `~/Library/Application Support/Constraint
 
 The signed path is the runtime's record. It is complete for what passes through the runtime and silent about what the OS stops on its own.
 
-**Recorded and signed:** session launch (agent, workspace, capsule path, the sandbox profile's SHA-256 and whether direct network was denied); every MCP tool call through the broker, allowed or blocked, with its policy decision; quarantined or blocked tool output (prompt injection, canaries, auth-shaped data); egress-proxy attempts and per-tunnel byte counts when `CNA_EGRESS_ALLOW` is set; the containment report and shutdown event, exactly once per session; plugin runs and approvals.
+**Recorded and signed:** session launch (agent, workspace, capsule path, the sandbox profile's SHA-256 and whether direct network was denied); every MCP tool call through the broker, allowed or blocked, with its policy decision; quarantined or blocked tool output (prompt injection, canaries, auth-shaped data); egress-proxy attempts and per-tunnel byte counts when a proxy is configured; the containment report and shutdown event, exactly once per session; plugin runs and approvals.
 
 **Not in the proof:**
 
@@ -112,7 +116,7 @@ Legacy HMAC paths remain readable for compatibility, but they are marked `legacy
 ## Known Limitations
 
 - Non-macOS fallback is policy-only unless a platform containment runner is added.
-- Network is open for agent sessions unless `CNA_EGRESS_ALLOW` is set (RT-N4).
+- Network is open for agent sessions unless you configure an allowlist (RT-N4).
 - OS sandbox denials are not recorded in the proof (`blocked-unrecorded`).
 - A proof is complete only as of its export, and only against people who don't hold the signing key.
 - Shared temp folders stay readable inside the sandbox (RT-R6).

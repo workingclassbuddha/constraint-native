@@ -59,8 +59,7 @@ struct SettingsView: View {
             StatusLine(title: "redacted path", value: redacted, systemImage: "eye.slash", tint: FirewallTheme.quarantined)
           }
           StatusLine(title: "verification key", value: report.verificationKeys?.first?.fingerprint ?? report.verificationKeyPath ?? "not exported", systemImage: "key.viewfinder", tint: report.verificationKeys?.first?.fingerprint == nil ? .secondary : FirewallTheme.electric)
-          let verification = store.proofVerificationResult ?? report.verification
-          StatusLine(title: "offline verify", value: verification?.valid == true ? "verified" : (verification?.reason ?? "not run"), systemImage: verification?.valid == true ? "checkmark.seal" : "xmark.seal", tint: verification?.valid == true ? FirewallTheme.allowed : FirewallTheme.quarantined)
+          ProofFileStatus(result: store.proofVerificationResult)
         } else {
           Label("No proof export", systemImage: "exclamationmark.triangle")
             .font(.headline)

@@ -323,8 +323,7 @@ struct FirstRunWizardView: View {
           }
           StatusLine(title: "strict evidence", value: store.setupStatus?.strictSandboxUsable == true ? "strict runner probe passed" : "not proven on this host", systemImage: "checkmark.shield", tint: store.setupStatus?.strictSandboxUsable == true ? FirewallTheme.allowed : FirewallTheme.quarantined)
           StatusLine(title: "canonical proof", value: report.pathJsonPath == nil ? "missing path.json" : "path.json exported", systemImage: "doc.badge.gearshape", tint: report.pathJsonPath == nil ? FirewallTheme.denied : FirewallTheme.verified)
-          let verification = store.proofVerificationResult ?? report.verification
-          StatusLine(title: "offline verify", value: verification?.valid == true ? "verified" : (verification?.reason ?? "not exported"), systemImage: verification?.valid == true ? "checkmark.seal" : "xmark.seal", tint: verification?.valid == true ? FirewallTheme.allowed : FirewallTheme.quarantined)
+          ProofFileStatus(result: store.proofVerificationResult)
           StatusLine(title: "redactions", value: report.redactions.isEmpty ? "none" : report.redactions.joined(separator: ", "), systemImage: "eye.slash", tint: FirewallTheme.quarantined)
         }
         .padding(12)

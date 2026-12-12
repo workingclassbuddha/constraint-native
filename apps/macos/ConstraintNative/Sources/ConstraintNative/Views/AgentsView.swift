@@ -74,7 +74,7 @@ private struct QuickLaunchBar: View {
   }
 
   private var launchDisabled: Bool {
-    !readiness.canLaunch
+    !readiness.canLaunch || store.launchNetworkIssue != nil || store.terminalLaunchPending != nil
   }
 
   private var readiness: AgentLaunchReadiness {
@@ -105,7 +105,7 @@ private struct QuickLaunchBar: View {
           Button {
             Task { await store.launchInteractiveAgent(store.selectedSetupAgentId) }
           } label: {
-            Label(store.interactiveRunning ? "Launching" : "Launch Behind Firewall", systemImage: "play.fill")
+            Label(store.interactiveRunning || store.terminalLaunchPending != nil ? "Launching" : "Launch Behind Firewall", systemImage: "play.fill")
               .frame(minWidth: 220)
           }
           .buttonStyle(.borderedProminent)
@@ -114,6 +114,11 @@ private struct QuickLaunchBar: View {
           .disabled(launchDisabled)
 
           Spacer()
+        }
+
+        if store.shouldLaunchInExternalTerminal(store.selectedSetupAgentId) || store.launchNetwork.restrictHosts {
+          LaunchNetworkControl()
+            .disabled(store.terminalLaunchPending != nil || store.interactiveRunning)
         }
 
         if let message = readiness.message {
@@ -152,6 +157,46 @@ private struct QuickLaunchBar: View {
         .font(.caption)
         .foregroundStyle(.secondary)
       }
+    }
+  }
+}
+
+private struct LaunchNetworkControl: View {
+  @EnvironmentObject private var store: AppStore
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 6) {
+      HStack(spacing: 10) {
+        Label("Network", systemImage: "network")
+          .font(.callout.weight(.medium))
+        Picker("Network access", selection: $store.launchNetwork.restrictHosts) {
+          Text("Use Terminal settings").tag(false)
+          Text("Allowed hosts only").tag(true)
+        }
+        .labelsHidden()
+        .pickerStyle(.segmented)
+        .frame(maxWidth: 320)
+      }
+      if store.launchNetwork.restrictHosts && store.shouldLaunchInExternalTerminal(store.selectedSetupAgentId) {
+        TextField("Allowed hosts", text: $store.launchNetwork.hostText, prompt: Text("api.example.com, login.example.com"))
+          .textFieldStyle(.roundedBorder)
+          .font(.system(.callout, design: .monospaced))
+          .autocorrectionDisabled()
+      }
+      Group {
+        if let issue = store.launchNetworkIssue {
+          Label(issue, systemImage: "exclamationmark.triangle")
+            .foregroundStyle(FirewallTheme.quarantined)
+        } else if store.launchNetwork.restrictHosts {
+          Label("Requires the macOS sandbox. Existing Terminal restrictions still apply.", systemImage: "lock.shield")
+            .foregroundStyle(FirewallTheme.accent)
+        } else {
+          Text("The agent can reach any host unless Terminal sets CNA_EGRESS_ALLOW.")
+            .foregroundStyle(.secondary)
+        }
+      }
+      .font(.caption)
+      .fixedSize(horizontal: false, vertical: true)
     }
   }
 }
