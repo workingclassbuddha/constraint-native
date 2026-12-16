@@ -28,6 +28,34 @@ Builds `dist/ConstraintNative-<version>-b<n>-<commit>-macos.zip`, its `.sha256`,
 
 An installed app does not run from its bundle: it copies its runtime to `~/Library/Application Support/ConstraintNative Runtime` and needs that folder's `.venv`, created once by `Contents/Resources/install-runtime.sh` (Python 3.11+, pinned `services/runtime/requirements-runtime.lock`).
 
+## Packaged runtime dependency gate
+
+The app installer uses the bundled `services/runtime/requirements-runtime.lock`, not the test checkout's editable
+install. When changing a runtime dependency, update the lock too. Pins must satisfy `pyproject.toml` and include
+every transitive dependency. The installer uses only the listed wheels and runs `pip check` before reporting success.
+
+To run the same checks as CI in a development environment (Python 3.11+, with `packaging` and `pip-audit` installed):
+
+```bash
+python -m unittest discover -s scripts/tests
+python scripts/check_runtime_lock.py
+python scripts/smoke_installed_runtime.py
+pip-audit --disable-pip --no-deps -r services/runtime/requirements-runtime.lock
+```
+
+The smoke installs the lock in a fresh venv, compares installed versions with the pins, then exports and verifies
+a signed fixture using a fingerprint captured independently. It does not launch an agent or contact a model.
+macOS CI additionally builds the actual app, archives and re-extracts it, and runs its bundled installer
+and staged CLI in a disposable home. To rerun against a re-extracted candidate:
+
+```bash
+python scripts/smoke_installed_runtime.py --app "/path/to/extracted/Constraint Native.app"
+```
+
+This tests the packaged runtime; it is not notarization, Gatekeeper approval, or first-run testing in the GUI.
+Before shipping a signed download, assess the actual signed artifact and complete the pilot install on a fresh
+Mac account without overriding Gatekeeper.
+
 ## First Run
 
 The native app launches the runtime on loopback and sends a per-launch `X-CNA-Token`. The first-run flow shows runtime protection, trust key status, strict runner status, sandbox read-containment mode, selected policy preset, managed profile readiness, proof replay, and proof export verification.
