@@ -63,9 +63,13 @@ constraint-native launch codex
 constraint-native launch claude
 ```
 
-**macOS sandbox.** On macOS every interactive agent is launched under a per-session `sandbox-exec` profile: reads of your home folder and the repo are denied except the session capsule, the agent's managed home and its own install directories; the key, API token, `<repo>/.cna`, `~/.ssh`, `~/.aws`, Keychains and similar are re-denied after every allow, and the agent can't run `/usr/bin/security` (on macOS, Keychain items made with that tool are readable without a prompt by anything that runs it); writes are limited to the session, temp dirs and `/dev`, and the real repo is never writable. With a host allowlist, direct network is denied too, leaving only the MCP broker and the egress proxy, so the allowlist becomes enforced. The profile is checked with `sandbox-exec` before launch and its SHA-256 is signed into the session's path. If the sandbox can't be applied, the launch is **refused** unless you pass `--allow-unsandboxed` (`allowUnsandboxed`), which is recorded in the session. Seatbelt rules that couldn't be verified off macOS are probed at runtime, never assumed. Other platforms stay policy-only until a Linux runner exists.
+**Interactive workspace copies.** The default filter matches `.env` and `.env.*` case-insensitively at every depth, including template files and symlinks with those names. It also omits hard links to the same data, links to excluded files and the in-project regular file behind a dotenv symlink. Ordinary directories with matching names are traversed. This filter does not scan file contents. The CLI flag `--include-env-files` and API field `includeEnvFiles` restore the ordinary copy rules for one launch. Copies persist in the session folder. The signed launch event records the choice and the count of excluded entries. Preview JSON distinguishes `envFiles` (matching names) from `excludedEnvFiles` (all omitted entries, including aliases).
 
-What each launch contains without the macOS sandbox (also recorded on every session as `containment`, with the evidence in `basis`; under the sandbox, sessions record `osSandbox: macos-sandbox` and capsule-only reads and writes):
+**macOS sandbox.** Each interactive agent runs under its own `sandbox-exec` profile. It restricts reads in the home folder, original project, installation and runtime state. The agent can read the workspace copy, managed home, private temp directory and required software. Rules protecting the signing key, API token, project state and sensitive home folders apply after those exceptions. The sandbox also blocks execution of `/usr/bin/security`. Writes are limited to the session directories and `/dev`. The runtime checks the profile before launch and signs its SHA-256 into the event record. A rejected profile stops the launch unless the user explicitly permits policy-only operation with `--allow-unsandboxed`. That fallback is recorded.
+
+**Temporary files.** Interactive sessions point `TMPDIR`, `TMP` and `TEMP` at a private directory alongside the workspace, with mode `0700`. The macOS profile restricts file contents in `/private/tmp`, `/private/var/tmp` and `/private/var/folders` (RT-R6). Metadata lookup remains available. The broker may need a short socket path there, in which case the profile allows that exact socket. The runtime removes the private temp folder on session shutdown and keeps the workspace.
+
+The table describes the adapter settings before the OS sandbox is applied. The session records the resulting restrictions in `containment` and explains them in `basis`.
 
 | Agent | Built-in tools | File reads | File writes | Network from tools | OS sandbox |
 |---|---|---|---|---|---|
@@ -76,11 +80,13 @@ What each launch contains without the macOS sandbox (also recorded on every sess
 
 Built-in tools that aren't routed through the gateway are neither blocked by Constraint Native nor recorded in the proof.
 
+**Offline mode.** `--offline`, Quick Launch’s **Offline** setting and the interactive API’s `offline` flag require macOS enforcement. Only the local broker socket is allowed. The runtime skips the Hermes health check and auth copy, withholds Claude’s API key, and starts no egress proxy. The session broker exposes only the local inventory. It refuses network and upstream calls before discovery or execution and signs the denials. Other sessions retain their own settings. Offline mode takes precedence over `CNA_EGRESS_ALLOW` and rejects explicit host lists and policy-only fallback. `--no-live` alone does not restrict network access.
+
 **Per-launch restrictions.** The CLI’s repeatable `--allow-host`, the macOS app’s **Allowed hosts only** option and the interactive API’s `allowedHosts` all require OS enforcement. Exact hostnames can narrow the environment list. They cannot expand it. The runtime checks the sandbox and the proxy before starting the agent. The signed launch event records the requested proxy hosts, and the signed sandbox event records the effective list. The profile covers the source project and the runtime installation separately, including when the project is outside the home directory.
 
 **Network egress broker (opt-in).** Set `CNA_EGRESS_ALLOW` to a comma-separated host list (exact names, or `*.example.com` for subdomains) and each interactive session gets a per-session CONNECT proxy on `127.0.0.1` with its own credential. The agent's `HTTPS_PROXY`/`HTTP_PROXY` point at it; it tunnels only to listed hosts, refuses everything else (including plain HTTP), and records every attempt, plus byte counts per tunnel, as signed path events. On macOS the agent sandbox then denies direct connections, so the allowlist is enforced (red-team RT-N1, RT-N2: blocked; RT-N3, RT-N5: blocked and recorded). Off macOS it is **advisory**, because a process can ignore proxy settings, and sessions say so (`network: proxy-allowlist-advisory`). No hostnames are assumed for any agent; you choose the list.
 
-**When network is open.** Without `--allow-host` or `CNA_EGRESS_ALLOW`, network is **open** for the agent process, sandboxed or not: it can connect to any host (RT-N4 is a documented gap). Claude Code still has no network *tools* (`network: none-via-tools`), but the CLI process talks to its model provider and could talk to anything else. The attached-terminal banner prints `Network: open` in this case. Set an allowlist that includes the agent's provider (for example `api.anthropic.com`) to close it; agents that need other hosts will fail until those are listed.
+**When network is open.** Without `--offline`, `--allow-host` or `CNA_EGRESS_ALLOW`, network is **open** for the agent process, sandboxed or not: it can connect to any host (RT-N4 is a documented gap). Claude Code still has no network *tools* (`network: none-via-tools`), but the CLI process talks to its model provider and could talk to anything else. The attached-terminal banner prints `Network: open` in this case. Set an allowlist that includes the agent's provider (for example `api.anthropic.com`) to close it; agents that need other hosts will fail until those are listed.
 
 OpenClaw starts as a gateway-mediated adapter because no `openclaw` executable is assumed on `PATH`. Full OpenClaw containment requires registering an explicit launch command and enabling live OpenClaw runs.
 
@@ -104,7 +110,7 @@ The signed path is the runtime's record. It is complete for what passes through 
 
 **Not in the proof:**
 
-- **OS sandbox denials.** When the macOS sandbox refuses a file read, a write outside the capsule, a direct connection or a run of `/usr/bin/security`, the agent gets `Operation not permitted` and the runtime never sees it. The red-team scorecard labels these `blocked-unrecorded` (19 of 34 scenarios, a label that also covers attacks refused before launch). The proof shows the sandbox profile that was applied, not each denial. macOS may log some denials to the unified log (`log show --predicate 'sender == "Sandbox"'`), which is outside the signed record.
+- **OS sandbox denials.** When the macOS sandbox refuses a file read, a write outside the capsule, a direct connection or a run of `/usr/bin/security`, the agent gets `Operation not permitted` and the runtime never sees it. The red-team scorecard labels these `blocked-unrecorded` (20 of 34 macOS scenarios, a label that also covers attacks refused before launch). The proof shows the sandbox profile that was applied, not each denial. macOS may log some denials to the unified log (`log show --predicate 'sender == "Sandbox"'`), which is outside the signed record.
 - **Anything an agent's own built-in tools do** when they aren't routed through the gateway. Claude Code launches with them disabled; Codex and Hermes do not (see the table above).
 - **The agent's traffic with its model provider**, and any other direct network use while network is open.
 - **Things prevented before launch:** withheld environment variables (keys, tokens), hidden or unapprovable MCP tools.
@@ -116,12 +122,12 @@ Legacy HMAC paths remain readable for compatibility, but they are marked `legacy
 ## Known Limitations
 
 - Non-macOS fallback is policy-only unless a platform containment runner is added.
-- Network is open for agent sessions unless you configure an allowlist (RT-N4).
+- Network is open for agent sessions unless you select offline mode or configure an allowlist (RT-N4).
 - OS sandbox denials are not recorded in the proof (`blocked-unrecorded`).
 - A proof is complete only as of its export, and only against people who don't hold the signing key.
-- Shared temp folders stay readable inside the sandbox (RT-R6).
+- Programs that depend on hardcoded shared temporary paths may fail under the macOS sandbox.
 - The app build is ad-hoc signed and not notarized; Gatekeeper rejects it until it is Developer ID–signed and notarized. For the alpha, install from source.
 - Managed-agent and Python/MCP plugin sandbox reports may show `compatibility` read containment because those paths still need compatibility adapters.
 - Live provider and live agent runs remain behind explicit environment gates.
-- Workspace copies keep symlinks that stay inside the project, and refuse the launch, listing every one, if any symlink points outside it or a file is hard-linked to somewhere outside it (RT-W5). Links that appear mid-copy, and files swapped mid-copy, are refused too.
+- After exclusions, internal symlinks stay inside the copy. Symlinks pointing outside the project and hard links with unaccounted names prevent launch (RT-W5).
 - Constraint Native does not make clinical, therapeutic, consciousness, or perfect-isolation claims.

@@ -1,9 +1,9 @@
 """macOS sandbox around interactive agent processes.
 
 Profile shape: ``(allow default)`` plus targeted denies. Reads of $HOME, the installation and the source project are denied,
-then only the session's capsule, managed home and the agent's own install directories are re-allowed; secrets are
-re-denied after every allow. Writes are limited to the session, temp dirs and /dev. When an egress allowlist is
-configured, all direct network is denied except the session's MCP broker socket and egress proxy port.
+then only the session directories and the required software are re-allowed. Interactive sessions use private
+temporary storage and deny access to shared temp files. Offline mode allows only the session's local MCP socket.
+An egress allowlist additionally permits the session proxy port.
 
 Every Seatbelt detail that could not be verified off macOS is **probed** with ``sandbox-exec`` at runtime rather
 than assumed; if a needed rule can't be expressed, the launch is refused (fail closed).
@@ -21,10 +21,11 @@ from pathlib import Path
 from .sandbox import _sandbox_path
 from .sandbox import unix_socket_allow_rule as _unix_socket_allow_rule
 
-PROFILE_VERSION = "agent-sandbox/2"
+PROFILE_VERSION = "agent-sandbox/3"
 
 # Re-denied after the allows, in case an allowed prefix is broader than intended.
 HOME_SECRET_DIRS = (".ssh", ".aws", ".gnupg", ".config/gcloud", ".kube", ".docker", "Library/Keychains")
+SHARED_TEMP_DIRS = (Path("/private/tmp"), Path("/private/var/tmp"), Path("/private/var/folders"))
 
 
 class SandboxUnavailable(RuntimeError):
@@ -42,6 +43,8 @@ class AgentSandboxSpec:
     broker_socket: Path | None = None
     egress_port: int | None = None
     source_workspace: Path | None = None
+    private_tmp: Path | None = None
+    offline: bool = False
 
 
 # -- environment probes (monkeypatchable in tests) -----------------------------------------------
@@ -141,6 +144,15 @@ def build_agent_profile(spec: AgentSandboxSpec) -> str:
     # With a linked CLI the installation and the project being copied can be on different volumes.
     roots = tuple(dict.fromkeys((repo, _resolved(spec.source_workspace or repo))))
     session_dirs = [spec.capsule, *([spec.managed_home] if spec.managed_home else [])]
+    if spec.private_tmp is not None:
+        private_tmp = _resolved(spec.private_tmp)
+        if (
+            private_tmp.parent != _resolved(spec.capsule).parent
+            or private_tmp in {_resolved(p) for p in session_dirs}
+            or private_tmp in SHARED_TEMP_DIRS
+        ):
+            raise SandboxUnavailable("private temp must be a separate directory in this session")
+        session_dirs.append(private_tmp)
 
     def quote(path: Path) -> str:
         return _sandbox_path(_resolved(path))
@@ -156,8 +168,13 @@ def build_agent_profile(spec: AgentSandboxSpec) -> str:
     # but a runtime inside the project still needs its own narrower grant. A tie goes to deny.
     reads = {_resolved(path): "allow" for path in [*session_dirs, *spec.read_prefixes]}
     reads.update(dict.fromkeys((home, state_dir, *roots), "deny"))
+    if spec.private_tmp is not None:
+        reads.update(dict.fromkeys(SHARED_TEMP_DIRS, "deny"))
     for path in sorted(reads, key=lambda p: len(p.parts)):
         lines.append(f'({reads[path]} file-read* (subpath "{_sandbox_path(path)}"))')
+    if spec.private_tmp is not None and spec.broker_socket is not None:
+        # Long state paths force the Unix broker into /tmp. Never grant access to its parent.
+        lines.append(f'(allow file-read* (literal "{quote(spec.broker_socket)}"))')
     lines.append("(allow file-read-metadata)")
     lines.append("; secrets re-denied after every allow")
     for secret in [state_dir / "trust", state_dir / "api-token", *(root / ".cna" for root in roots), *(home / name for name in HOME_SECRET_DIRS)]:
@@ -170,21 +187,26 @@ def build_agent_profile(spec: AgentSandboxSpec) -> str:
         '(deny process-exec (literal "/usr/bin/security"))',
     ]
     lines += ["", "; writes: the session, temp dirs and devices only", "(deny file-write*)"]
-    for shared_dir in ("/private/tmp", "/private/var/folders", "/dev"):
-        lines.append(f'(allow file-write* (subpath "{shared_dir}"))')
+    lines.append('(allow file-write* (subpath "/dev"))')
+    if spec.private_tmp is None:
+        for shared_dir in ("/private/tmp", "/private/var/folders"):
+            lines.append(f'(allow file-write* (subpath "{shared_dir}"))')
     for root in roots:
         # Projects may themselves live under a temp directory.
         lines.append(f'(deny file-write* (subpath "{_sandbox_path(root)}"))')
     for path in session_dirs:
         lines.append(f'(allow file-write* (subpath "{quote(path)}"))')
 
-    if spec.egress_port is not None:
-        lines += ["", "; network: nothing direct; only the MCP broker and the egress proxy", "(deny network*)"]
+    if spec.offline and spec.egress_port is not None:
+        raise SandboxUnavailable("offline mode cannot allow an egress proxy")
+    if spec.offline or spec.egress_port is not None:
+        lines += ["", "; network: deny direct connections", "(deny network*)"]
         if spec.broker_socket is not None:
             rule = unix_socket_allow_rule(Path(spec.broker_socket))
             if not rule:
                 raise SandboxUnavailable("no supported sandbox rule for the MCP broker socket; refusing to deny network without it")
             lines.append(rule)
+    if spec.egress_port is not None:
         rule = loopback_port_allow_rule(spec.egress_port)
         if not rule:
             raise SandboxUnavailable("no supported sandbox rule for the egress proxy port; refusing to launch with network denied")
@@ -196,11 +218,7 @@ def build_agent_profile(spec: AgentSandboxSpec) -> str:
 
 
 def agent_install_prefixes(executable: str, home: Path) -> list[Path]:
-    """Directories under $HOME the agent binary needs to read (its package and its interpreter).
-
-    Locations outside $HOME are readable anyway under ``(allow default)``, so they aren't listed.
-    Extra locations can be added with CNA_SANDBOX_EXTRA_READ (os.pathsep-separated).
-    """
+    """Read grants for software installed under the home or in temporary storage."""
     home_real = _resolved(home)
     prefixes: list[Path] = []
 
@@ -211,14 +229,24 @@ def agent_install_prefixes(executable: str, home: Path) -> list[Path]:
         if real.is_relative_to(home_real) and real != home_real and real not in prefixes:
             prefixes.append(real)
 
+    def add_executable(path: Path) -> None:
+        if path not in prefixes and path not in SHARED_TEMP_DIRS and any(path.is_relative_to(root) for root in SHARED_TEMP_DIRS):
+            prefixes.append(path)
+
     found = shutil.which(executable) or executable
     real = _resolved(Path(found))
     if real.exists():
-        package = _package_root(real, home_real)
-        add(package or real.parent)
+        # A standalone executable in a shared temp folder needs only the file itself.
+        if real.is_relative_to(home_real):
+            add(_package_root(real, home_real) or real.parent)
+        else:
+            add_executable(real)
         interpreter = _shebang_interpreter(real)
         if interpreter is not None:
-            add(interpreter.parent.parent if interpreter.parent.name == "bin" else interpreter.parent)
+            if interpreter.is_relative_to(home_real):
+                add(interpreter.parent.parent if interpreter.parent.name == "bin" else interpreter.parent)
+            else:
+                add_executable(interpreter)
     for extra in os.getenv("CNA_SANDBOX_EXTRA_READ", "").split(os.pathsep):
         if extra.strip():
             add(Path(extra.strip()).expanduser())

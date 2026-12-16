@@ -868,11 +868,35 @@ import Testing
   var network = TerminalNetworkSettings()
   network.hostText = " API.example.com., login.example.com, api.example.com "
   #expect(AppStore.terminalLaunchCommand(repo: repo, agentId: "codex-cli", workspace: workspace, network: network) == base)
-  network.restrictHosts = true
+  network.mode = .allowlist
   #expect(network.validationIssue(usesTerminal: true) == nil)
   #expect(network.validationIssue(usesTerminal: false) != nil)
   let command = AppStore.terminalLaunchCommand(repo: repo, agentId: "codex-cli", workspace: workspace, network: network)
   #expect(command == base + " --allow-host 'api.example.com' --allow-host 'login.example.com'")
+}
+
+@Test func offlineLaunchIgnoresStaleHostsAndRequiresTerminal() {
+  let network = TerminalNetworkSettings(mode: .offline, hostText: "api.example.com")
+  #expect(network.validationIssue(usesTerminal: false) != nil)
+  #expect(network.validationIssue(usesTerminal: true) == nil)
+  let command = AppStore.terminalLaunchCommand(repo: "/tmp", agentId: "hermes", workspace: ".", network: network)
+  #expect(command == "cd '/tmp' && ./bin/constraint-native launch 'hermes' --workspace '.' --offline")
+}
+
+@Test func environmentFilesRequireExplicitConsentForEachCommand() {
+  let network = TerminalNetworkSettings(mode: .allowlist, hostText: "api.example.com")
+  let base = "cd '/tmp' && ./bin/constraint-native launch 'hermes' --workspace '.' --allow-host 'api.example.com'"
+  let once = AppStore.terminalLaunchCommand(repo: "/tmp", agentId: "hermes", workspace: ".", network: network, includeEnvFiles: true)
+  #expect(once == base + " --include-env-files")
+  #expect(AppStore.terminalLaunchCommand(repo: "/tmp", agentId: "hermes", workspace: ".", network: network) == base)
+}
+
+@MainActor
+@Test func environmentFileOptInCannotFallBackToInAppLaunch() async {
+  let store = AppStore()
+  await store.launchInteractiveAgent("custom", includeEnvFiles: true)
+  #expect(store.statusMessage == "Including .env files requires a Terminal launch.")
+  #expect(!store.interactiveRunning)
 }
 
 @Test func invalidNetworkSettingsNeverBuildATerminalCommand() {
@@ -881,7 +905,7 @@ import Testing
     "*.example.com", "127.0.0.1", "::1", "bad_name.test", "foo..bar", "foo-.example", "-example.test",
     "exämple.org", "a.test'; echo hi", String(repeating: "x", count: 64) + ".test",
   ] {
-    let network = TerminalNetworkSettings(restrictHosts: true, hostText: value)
+    let network = TerminalNetworkSettings(mode: .allowlist, hostText: value)
     #expect(network.validationIssue(usesTerminal: true) != nil)
     #expect(AppStore.terminalLaunchCommand(repo: "/tmp", agentId: "hermes", workspace: ".", network: network) == nil)
   }
