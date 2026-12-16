@@ -1,4 +1,4 @@
-# Runtime dependencies for the packaged macOS app, pinned to the set verified on macOS 27 / Python 3.11 and 3.14.
+# Runtime dependencies for the packaged macOS app. Keep this wheel-only set in sync with pyproject.toml.
 # Installed by scripts/install-runtime.sh (copied into the app bundle) with --only-binary=:all:.
 # Direct dependencies come from pyproject.toml [project.dependencies]; the rest are their transitive pins.
 annotated-doc==0.0.7
@@ -6,7 +6,7 @@ annotated-types==0.8.0
 anyio==4.16.0
 cffi==2.1.1
 click==8.5.1
-cryptography==46.0.7
+cryptography==51.0.1
 fastapi==0.165.0
 h11==0.16.0
 idna==3.20
