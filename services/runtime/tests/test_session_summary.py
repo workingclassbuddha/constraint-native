@@ -74,6 +74,7 @@ class TestSessionSummary(unittest.TestCase):
             untrusted = _format_summary(self.store, session)
         self.assertIn("Signature check failed", untrusted)
         self.assertNotIn("1 executed", untrusted)
+        self.assertNotIn(".env filter", untrusted)
 
     def test_unavailable_record_keeps_failed_agent_exit_and_never_claims_zero_calls(self):
         with patch.object(self.store, "load_path", side_effect=OSError("PRIVATE")):

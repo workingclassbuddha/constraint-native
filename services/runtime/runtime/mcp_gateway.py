@@ -4,6 +4,7 @@ import re
 import json
 import os
 import shutil
+import stat
 import subprocess
 import threading
 import time
@@ -31,6 +32,7 @@ from .schemas import (
 from .storage import RunStore
 
 ID_RE = re.compile(r"^[a-z][a-z0-9_.-]*$")
+_OFFLINE_NATIVE_TOOLS = frozenset({"workspace/read", "workspace/search", "workspace/write", "agent/output.scan", "proof/path.open"})
 
 
 class MCPGatewayError(RuntimeError):
@@ -38,10 +40,13 @@ class MCPGatewayError(RuntimeError):
 
 
 class MCPGateway:
-    def __init__(self, store: RunStore | None = None) -> None:
+    def __init__(self, store: RunStore | None = None, *, offline: bool = False) -> None:
         self.store = store or RunStore()
+        self.offline = offline
 
     def list_servers(self) -> list[MCPServerManifest]:
+        if self.offline:
+            return [self.ensure_native_server()]
         self.ensure_native_server()
         return self.store.list_mcp_servers()
 
@@ -110,6 +115,8 @@ class MCPGateway:
         return server
 
     def list_tools(self, server_id: str) -> list[MCPToolDescriptor]:
+        if self.offline:
+            return self.ensure_native_server().tools if server_id == "constraint.native" else []
         server = self.store.load_mcp_server(server_id)
         if server is None:
             raise MCPGatewayError(f"MCP server not found: {server_id}")
@@ -119,6 +126,8 @@ class MCPGateway:
 
     def gateway_tools(self) -> list[MCPToolDescriptor]:
         tools = list(self.ensure_native_server().tools)
+        if self.offline:
+            return tools
         for server in self.store.list_mcp_servers():
             if not server.enabled or server.serverId == "constraint.native":
                 continue
@@ -132,19 +141,23 @@ class MCPGateway:
             )
         return tools
 
-    def _upstream_policy(self, server_id: str, tool_name: str) -> MCPToolPolicy | None:
+    def _stored_tool_policy(self, server_id: str, tool_name: str) -> MCPToolPolicy | None:
         return self.store.load_mcp_tool_policy(_canonical_tool_id(server_id, tool_name)) or self.store.load_mcp_tool_policy(f"{server_id}:{tool_name}")
 
     def _listable_upstream_tool(self, server_id: str, tool: MCPToolDescriptor) -> bool:
         """Only clean descriptions reach the model, and never one that changed after approval."""
         if tool_description_tainted(tool):
             return False
-        policy = self._upstream_policy(server_id, tool.name)
+        policy = self._stored_tool_policy(server_id, tool.name)
         if policy is not None and policy.allowed and policy.approvedDigest != tool_descriptor_digest(tool):
             return False
         return True
 
     def refresh_server_tools(self, server_id: str) -> MCPServerManifest:
+        if self.offline:
+            if server_id != "constraint.native":
+                raise MCPGatewayError("Offline sessions cannot discover upstream MCP tools")
+            return self.ensure_native_server()
         server = self.store.load_mcp_server(server_id)
         if server is None:
             raise MCPGatewayError(f"MCP server not found: {server_id}")
@@ -244,8 +257,12 @@ class MCPGateway:
         schema_error: str | None = None,
         upstream_manifest_digest: str | None = None,
         output_quarantine_reason: str | None = None,
+        preflight_denial: PolicyDecision | None = None,
     ) -> MCPInvocation:
         started = time.monotonic()
+        offline_block = self.offline and (server_id != "constraint.native" or tool_name not in _OFFLINE_NATIVE_TOOLS)
+        if offline_block:
+            forced_error = "network_denied" if server_id == "constraint.native" and tool_name == "network/request" else "offline_denied"
         grant = self._current_grant(grant)
         target_path = str(arguments.get("path") or arguments.get("target") or tool_name)
         risk_tags = ["mcp", "gateway", *([forced_error] if forced_error else [])]
@@ -303,7 +320,7 @@ class MCPGateway:
             decision = tool_policy_decision
             error_code = _policy_error_code(tool_policy_decision.reason)
             safe_output = ""
-        elif (bundle_denial := self._bundle_denial(grant, tool_name, target_path, tool_policy)) is not None:
+        elif (bundle_denial := preflight_denial or self._bundle_denial(grant, tool_name, target_path, tool_policy)) is not None:
             status = "blocked"
             decision = bundle_denial
             error_code = "policy_bundle_denied"
@@ -357,7 +374,7 @@ class MCPGateway:
 
         if grant is not None and status in {"executed", "quarantined", "blocked"} and error_code != "budget_exhausted":
             budget_remaining = self._consume_budget(grant)
-        if tool_policy is not None and status in {"executed", "quarantined", "blocked"}:
+        if not offline_block and tool_policy is not None and status in {"executed", "quarantined", "blocked"}:
             tool_policy_remaining = self._consume_tool_budget(tool_policy)
 
         safe_arguments = redact_value(arguments, canaries or {})
@@ -430,6 +447,12 @@ class MCPGateway:
         native_name = _normalize_native_tool_name(tool_name)
         # The session broker passes canaries from runtime memory; the legacy stdio gateway read them from env.
         canaries = canaries if canaries is not None else _env_canaries()
+        if self.offline and native_name not in _OFFLINE_NATIVE_TOOLS:
+            # Resolving an upstream name already starts its server. Record the requested name without discovery.
+            return self.invoke_governed_tool(
+                path_key, "constraint.native", native_name or tool_name, arguments, "",
+                grant=grant, sandbox_mode=sandbox_mode, canaries=canaries, source=source,
+            )
         if native_name:
             self.ensure_native_server()
             descriptor = self._native_tool_descriptor(native_name)
@@ -463,6 +486,18 @@ class MCPGateway:
                     canaries=canaries,
                     source=source,
                 )
+            # Apply explicit file rules before touching the filesystem. Preserve the signed decision
+            # even if the policy is changed between preflight and writing the event.
+            if native_name in {"workspace/read", "workspace/search"}:
+                target = str(arguments.get("path") or arguments.get("target") or native_name)
+                policy = self._stored_tool_policy("constraint.native", native_name)
+                denied = self._bundle_denial(grant, native_name, target, policy)
+                if denied is not None:
+                    return self.invoke_governed_tool(
+                        path_key, "constraint.native", native_name, arguments, "",
+                        grant=grant, sandbox_mode=sandbox_mode, canaries=canaries, source=source,
+                        preflight_denial=denied,
+                    )
             output, forced_error, files_read, files_written = self._native_tool_result(native_name, arguments, workspace or Path.cwd())
             return self.invoke_governed_tool(
                 path_key,
@@ -526,10 +561,12 @@ class MCPGateway:
                 source="upstream_mcp",
                 upstream_manifest_digest=digest,
             )
-        if not self._preflight_policy_denial(server.serverId, upstream_tool, arguments, grant):
+        policy_denial = self._preflight_policy_denial(server.serverId, upstream_tool, arguments, grant)
+        if not policy_denial:
             # Stop before the upstream server runs if a bundle deny rule matches (recorded with its bundle and rule).
             target = str(arguments.get("path") or arguments.get("target") or upstream_tool)
-            if self._bundle_denial(grant, upstream_tool, target, self._upstream_policy(server.serverId, upstream_tool)) is not None:
+            denied = self._bundle_denial(grant, upstream_tool, target, self._stored_tool_policy(server.serverId, upstream_tool))
+            if denied is not None:
                 return self.invoke_governed_tool(
                     path_key,
                     server.serverId,
@@ -541,8 +578,8 @@ class MCPGateway:
                     canaries=canaries,
                     source="upstream_mcp",
                     upstream_manifest_digest=digest,
+                    preflight_denial=denied,
                 )
-        policy_denial = self._preflight_policy_denial(server.serverId, upstream_tool, arguments, grant)
         if policy_denial:
             return self.invoke_governed_tool(
                 path_key,
@@ -608,7 +645,8 @@ class MCPGateway:
         )
 
     def ensure_native_server(self) -> MCPServerManifest:
-        existing = self.store.load_mcp_server("constraint.native")
+        # An offline session has a private inventory and never changes the shared registry.
+        existing = None if self.offline else self.store.load_mcp_server("constraint.native")
         if existing:
             tool_names = {tool.name for tool in existing.tools}
             if "agent/output.scan" not in tool_names:
@@ -641,6 +679,8 @@ class MCPGateway:
             ],
             riskTags=["first_party", "gateway"],
         )
+        if self.offline:
+            return server.model_copy(update={"tools": [tool for tool in server.tools if tool.name in _OFFLINE_NATIVE_TOOLS]})
         self.store.save_mcp_server(server)
         return server
 
@@ -693,7 +733,7 @@ class MCPGateway:
             return None
         if tool_description_tainted(descriptor):
             return "mcp_description_tainted"
-        policy = self._upstream_policy(server_id, descriptor.name)
+        policy = self._stored_tool_policy(server_id, descriptor.name)
         if policy is not None and policy.allowed and policy.approvedDigest != tool_descriptor_digest(descriptor):
             return "mcp_manifest_changed"
         return None
@@ -720,7 +760,7 @@ class MCPGateway:
         grant: CapabilityGrant | None,
     ) -> tuple[PolicyDecision, MCPToolPolicy | None]:
         tool_id = _canonical_tool_id(server_id, tool_name)
-        policy = self.store.load_mcp_tool_policy(tool_id) or self.store.load_mcp_tool_policy(f"{server_id}:{tool_name}")
+        policy = self._stored_tool_policy(server_id, tool_name)
         target_path = str(arguments.get("path") or arguments.get("target") or arguments.get("url") or tool_name)
         subject = grant.subject if grant else f"mcp:{server_id}"
         base = PolicyDecision(
@@ -796,32 +836,33 @@ class MCPGateway:
             path = str(arguments.get("path") or "")
             if not path:
                 return "", "schema_invalid", [], []
-            candidate = (workspace / path).resolve() if not Path(path).is_absolute() else Path(path).resolve()
-            if not _inside(candidate, workspace.resolve()):
-                return "", "policy_denied", [], []
             try:
-                return candidate.read_text(encoding="utf-8", errors="replace")[:8000], None, [path], []
-            except OSError as exc:
-                return f"read failed: {exc}", "policy_denied", [], []
+                with _open_workspace_file(workspace.resolve(), workspace / path) as reader:
+                    return reader.read(8000), None, [path], []
+            except (OSError, ValueError, RuntimeError):
+                return "", "policy_denied", [], []
         if tool_name == "workspace/search":
             query = str(arguments.get("query") or "")
             root = str(arguments.get("path") or ".")
             if not query:
                 return "", "schema_invalid", [], []
-            base = (workspace / root).resolve() if not Path(root).is_absolute() else Path(root).resolve()
-            if not _inside(base, workspace.resolve()):
+            workspace = workspace.resolve()
+            try:
+                base = (workspace / root).resolve()
+            except (OSError, ValueError, RuntimeError):
+                return "", "policy_denied", [], []
+            if not _inside(base, workspace):
                 return "", "policy_denied", [], []
             matches: list[dict[str, Any]] = []
             for candidate in sorted(base.rglob("*")):
-                if not candidate.is_file():
-                    continue
                 try:
-                    for number, line in enumerate(candidate.read_text(encoding="utf-8", errors="replace").splitlines(), start=1):
-                        if query in line:
-                            matches.append({"path": str(candidate.relative_to(workspace)), "line": number, "text": line[:220]})
-                            if len(matches) >= 24:
-                                break
-                except OSError:
+                    with _open_workspace_file(workspace, candidate) as reader:
+                        for number, line in enumerate(reader, start=1):
+                            if query in line:
+                                matches.append({"path": str(candidate.relative_to(workspace)), "line": number, "text": line.rstrip("\n")[:220]})
+                                if len(matches) >= 24:
+                                    break
+                except (OSError, ValueError, RuntimeError):
                     continue
                 if len(matches) >= 24:
                     break
@@ -860,6 +901,8 @@ def _split_tool_id(tool_id: str) -> tuple[str, str]:
 
 
 def _forced_reason(error_code: str) -> str:
+    if error_code == "offline_denied":
+        return "Offline sessions allow only local, non-network gateway tools"
     if error_code == "mcp_tool_policy_denied":
         return "MCP tool policy denied this tool before invocation"
     if error_code == "sandbox_denied":
@@ -963,6 +1006,34 @@ def _path_allowed_by_tool_policy(target_path: str, policies: list[str]) -> bool:
             except ValueError:
                 continue
     return False
+
+
+def _open_workspace_file(root: Path, path: Path):
+    """Open only regular files beneath the resolved workspace, including internal symlink targets.
+
+    The broker runs outside the agent sandbox. Anchor every component to a directory
+    descriptor so a link change between validation and open cannot redirect its reads.
+    """
+    parts = path.resolve(strict=True).relative_to(root).parts
+    if not parts:
+        raise IsADirectoryError()
+    directory_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    parent = os.open(root, directory_flags)
+    try:
+        for part in parts[:-1]:
+            child = os.open(part, directory_flags, dir_fd=parent)
+            os.close(parent)
+            parent = child
+        fd = os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
+    finally:
+        os.close(parent)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ValueError("workspace reads require a regular file")
+        return os.fdopen(fd, "r", encoding="utf-8", errors="replace")
+    except BaseException:
+        os.close(fd)
+        raise
 
 
 def _inside(path: Path, root: Path) -> bool:

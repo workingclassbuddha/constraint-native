@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from .schemas import ContainmentCapabilities
 
-_NO_OS_SANDBOX = "No OS sandbox wraps interactive agents yet (policy-only); a hostile process running as you can read any file you can."
+_NO_OS_SANDBOX = "No OS sandbox wraps this process (policy-only). It can read any file you can."
 
 _ADAPTERS: dict[str, ContainmentCapabilities] = {
     "claude-code-cli": ContainmentCapabilities(
@@ -21,7 +21,7 @@ _ADAPTERS: dict[str, ContainmentCapabilities] = {
             'Launched with --tools "": Claude Code 2.1.332 --help says "" makes no built-in tools available (confirmed on macOS).',
             "--strict-mcp-config: only the managed Constraint Native MCP config is loaded.",
             "Gateway reads are confined to the capsule; the gateway offers no write or network tool.",
-            "The agent process itself still talks to its model provider.",
+            "Cloud inference needs a network connection to the model provider.",
             _NO_OS_SANDBOX,
         ],
     ),
@@ -59,7 +59,7 @@ _UNGOVERNED = ContainmentCapabilities(
     fsWrite="unrestricted",
     network="unrestricted",
     basis=[
-        "Arbitrary process: only its working directory (the capsule copy) and MCP config are managed; anything it does outside MCP is neither blocked nor recorded.",
+        "The gateway cannot govern or record actions outside MCP. Process restrictions depend on the OS sandbox.",
         _NO_OS_SANDBOX,
     ],
 )
