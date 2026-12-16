@@ -71,7 +71,8 @@ chmod 755 "$RUNTIME_HOME/scripts/cna_python.sh"
 
 "$PYTHON" -m venv --clear "$RUNTIME_HOME/.venv"
 "$RUNTIME_HOME/.venv/bin/python" -m pip install --quiet --disable-pip-version-check --no-input \
-  --only-binary=:all: --require-virtualenv -r "$LOCK"
+  --only-binary=:all: --require-virtualenv --no-deps -r "$LOCK"
+"$RUNTIME_HOME/.venv/bin/python" -m pip check
 
-"$RUNTIME_HOME/.venv/bin/python" -c 'import cryptography, fastapi, pydantic, uvicorn; print("Dependencies:  ok (fastapi", fastapi.__version__ + ", uvicorn", uvicorn.__version__ + ")")'
+"$RUNTIME_HOME/.venv/bin/python" -c 'import cryptography, fastapi, pydantic, uvicorn; print("Dependencies: ok (cryptography", cryptography.__version__ + ", fastapi", fastapi.__version__ + ", uvicorn", uvicorn.__version__ + ")")'
 echo "Runtime installed. Open Constraint Native (or click Start Runtime, the play button, if it is already open)."
