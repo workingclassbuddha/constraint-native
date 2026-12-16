@@ -127,6 +127,16 @@ def _setup(args: argparse.Namespace) -> None:
 
 
 def _demo(args: argparse.Namespace) -> None:
+    if args.demo_command == "first-proof":
+        from subprocess import TimeoutExpired
+
+        from ..first_proof import demo
+
+        try:
+            demo(Path(args.out) if args.out is not None else None)
+        except (OSError, ValueError, RuntimeError, TimeoutExpired) as exc:
+            raise SystemExit(f"Proof demo failed: {exc}") from exc
+        return
     if args.demo_command != "hermes-firewall":
         raise SystemExit(f"unknown demo: {args.demo_command}")
     if args.live and args.fixture:
