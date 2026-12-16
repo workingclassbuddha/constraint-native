@@ -4,6 +4,11 @@ All notable changes are listed here. The project is alpha: expect breaking chang
 
 ## Unreleased
 
+### Proof walkthrough
+
+- `constraint-native demo first-proof` gives new users a signed receipt from two fictional decisions, without an agent or provider.
+- Proof reports distinguish stored event-chain status from verification of the exported bundle.
+
 ### Launching
 
 - Interactive workspace copies omit `.env`, `.env.*` and linked aliases by default. Use `--include-env-files` or the one-launch checkbox in Quick Launch to include them. The preview and signed launch event report exclusion counts.

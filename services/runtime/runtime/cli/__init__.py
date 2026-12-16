@@ -230,6 +230,8 @@ def main(argv: list[str] | None = None) -> None:
 
     demo = subcommands.add_parser("demo", help="Run launch-candidate demos.")
     demo_sub = demo.add_subparsers(dest="demo_command", required=True)
+    first_proof = demo_sub.add_parser("first-proof", help="Verify a signed receipt from two fictional requests, with no agent or account.")
+    first_proof.add_argument("--out", type=_caller_path, help="New output directory; defaults to a fresh scratch folder.")
     hermes_demo = demo_sub.add_parser("hermes-firewall", help="Run Hermes behind the Agent Firewall and print proof.")
     hermes_demo.add_argument("--live", action="store_true", help="Use the real Hermes CLI and provider-backed turn.")
     hermes_demo.add_argument("--fixture", action="store_true", help="Use deterministic fixture mode for CI and local smoke tests.")
