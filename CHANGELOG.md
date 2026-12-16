@@ -30,6 +30,9 @@ All notable changes are listed here. The project is alpha: expect breaking chang
   swapped, turned into a symlink or replaced by a pipe mid-copy is refused.
 - Each copied file is closed once. The old code could close another thread's file by mistake.
 
+- The packaged macOS runtime now uses the same Cryptography version range as the source install. CI audits the
+  exact runtime lock and checks that a fresh install from an extracted app bundle can verify a signed fixture.
+
 ## 0.1.1 (alpha), 2026-12-10
 
 ### Security
