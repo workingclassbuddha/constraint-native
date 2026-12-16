@@ -75,6 +75,8 @@ Probe the host sandbox behavior:
 
 ## Demo Flow
 
+First, use the [no-account proof walkthrough](first-proof.md) to verify two fictional policy decisions with the actual CLI. This does not test sandboxing or provider access. Run this before live or app smoke checks, not in place of them.
+
 ```bash
 npm run demo:hermes-firewall
 ./scripts/cna_python.sh -m runtime.cli report proof <pathKey> --out .cna/reports

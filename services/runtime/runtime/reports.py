@@ -38,7 +38,7 @@ def export_proof_report(store: RunStore, request: ProofReportRequest, workspace_
 
     redactions: set[str] = set()
     canaries: dict[str, str] = {}  # any session canary is matched by the scanner's prefix pattern
-    markdown, labels = redact_text(_markdown_report(path, summary), canaries)
+    markdown, labels = redact_text(_markdown_report(path, summary, include_raw_json=request.includeRawJson), canaries)
     redactions.update(labels)
 
     summary_text, labels = redact_text(json.dumps(summary.model_dump(mode="json", by_alias=True), indent=2, sort_keys=True), canaries)
@@ -115,7 +115,7 @@ def export_proof_report(store: RunStore, request: ProofReportRequest, workspace_
     )
 
 
-def _markdown_report(path: ExecutionPath, summary: PathSummary) -> str:
+def _markdown_report(path: ExecutionPath, summary: PathSummary, *, include_raw_json: bool) -> str:
     verdict = _overall_verdict(path, summary)
     lines = [
         f"# Constraint Native Proof Report: {summary.pathKey}",
@@ -124,7 +124,7 @@ def _markdown_report(path: ExecutionPath, summary: PathSummary) -> str:
         "",
         "## Summary",
         "",
-        f"- Signature: {'valid' if summary.signatureStatus.valid else 'invalid'} ({summary.signatureStatus.reason})",
+        f"- Stored event chain (before export): {'valid' if summary.signatureStatus.valid else 'invalid'}",
         f"- Events: {len(path.events)}",
         f"- Policy blocks: {summary.policyBlocks}",
         f"- Approvals: {summary.approvals}",
@@ -149,13 +149,18 @@ def _markdown_report(path: ExecutionPath, summary: PathSummary) -> str:
     lines.extend(
         [
             "",
-            "## Signature Proof",
+            "## How to verify this export",
             "",
             f"- Root hash: {path.rootHash or 'not available'}",
             f"- Checked events: {summary.signatureStatus.checkedEvents}",
-            f"- Status: {summary.signatureStatus.reason}",
+            f"- Stored-chain status (before export): {summary.signatureStatus.reason}",
             "",
-            "Raw JSON is exported next to this Markdown report when requested.",
+            (
+                "To verify the finished bundle and its seal, run `cna verify proof <bundle-directory>` "
+                "with a separately trusted signer fingerprint or public key."
+                if include_raw_json
+                else "This report-only export omits the signed path. Export with raw JSON to verify a complete bundle."
+            ),
             "",
         ]
     )

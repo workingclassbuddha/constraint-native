@@ -15,13 +15,15 @@
 
 Constraint Native is a local Agent Firewall and MCP Security Gateway for Claude Code, Codex CLI, Hermes, configurable OpenClaw adapters, and MCP tools.
 
-One command gives a local agent a governed boundary: a copy of the repo to work in, MCP and tool calls checked against local policy, risky calls blocked, injection-shaped output quarantined, and a signed record of what the agent did that anyone can verify offline. On macOS an OS sandbox also keeps the agent out of your home folder and the real repo.
+One command gives a local agent a governed boundary: a copy of the repo to work in, MCP and tool calls checked against local policy, risky calls blocked, injection-shaped output quarantined, and a signed, offline-verifiable log of activity that passed through the gateway. On macOS an OS sandbox also keeps the agent out of your home folder and the real repo.
 
 ```bash
 constraint-native launch hermes
 constraint-native launch codex
 constraint-native launch claude
 ```
+
+**New here?** [Verify your first proof in five minutes, without an account](docs/first-proof.md). Start with two fictional requests and a real signed receipt.
 
 **Videos**
 
@@ -212,7 +214,7 @@ Then open `http://127.0.0.1:5173`. The dev server reads the runtime's token file
 
 ## One-Click Agent Firewall
 
-The fastest way to try Constraint Native is a real protected agent session, not a proof-only demo.
+After the account-free proof, run a real protected session to try the operator workflow.
 
 ```bash
 constraint-native launch hermes
