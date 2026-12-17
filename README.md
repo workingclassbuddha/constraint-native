@@ -17,13 +17,15 @@ Constraint Native is a local Agent Firewall and MCP Security Gateway for Claude 
 
 One command gives a local agent a governed boundary: a copy of the repo to work in, MCP and tool calls checked against local policy, risky calls blocked, injection-shaped output quarantined, and a signed, offline-verifiable log of activity that passed through the gateway. On macOS an OS sandbox also keeps the agent out of your home folder and the real repo.
 
+**New here?** [Verify your first proof in five minutes, without an account](docs/first-proof.md). Once the CLI is installed, run `cna demo first-proof`. It simulates an allowed read and a denied write, then exports a signed receipt you can verify offline with the expected key fingerprint. No agent is launched and neither simulated file operation is executed.
+
+For a real run, use one of the launch commands below. Review `path.json` before sharing a live proof bundle; signed records can still contain private details.
+
 ```bash
 constraint-native launch hermes
 constraint-native launch codex
 constraint-native launch claude
 ```
-
-**New here?** [Verify your first proof in five minutes, without an account](docs/first-proof.md). Start with two fictional requests and a real signed receipt.
 
 **Videos**
 
