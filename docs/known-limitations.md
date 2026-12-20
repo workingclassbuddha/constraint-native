@@ -12,16 +12,15 @@ fits. The detailed boundary model is in [security-boundaries.md](security-bounda
 | Linux | Policy only. The gateway, policy, redaction and signed proof work, but there is no OS sandbox around the agent process yet, so an agent's own tools can reach anything your user can. |
 | Windows | Not supported. |
 
-There is no signed app download yet. The macOS app is only ad-hoc signed and not notarized, so Gatekeeper blocks
-it on other Macs. Install from source and use the CLI (see the README quickstart).
+The [Mac developer preview](protected-pilot.md) uses ad-hoc signing and lacks notarization. Gatekeeper may block the download. The menu bar pilot uses its own selected text snapshot and provider host list for Claude Code and Codex CLI. The CLI and Advanced launch defaults below are separate.
 
 ## Network
 
-- **Network is open by default.** Unless you use `--offline`, `--allow-host` or set `CNA_EGRESS_ALLOW`, an agent process can connect to any host
+- **Network is open by default for CLI and Advanced launches.** Unless you use `--offline`, `--allow-host` or set `CNA_EGRESS_ALLOW`, an agent process can connect to any host
   (RT-N4). With an allowlist on macOS, direct connections are denied and only listed hosts are reachable through a
   per-session proxy. Linux rejects `--offline` and `--allow-host`. With `CNA_EGRESS_ALLOW` alone on Linux,
   the proxy is advisory and a process can ignore it.
-- The agent's own traffic to its model provider is never inspected or recorded.
+- The pilot records proxy destination metadata. Encrypted provider traffic is not inspected.
 
 ## Workspace and temporary files
 
