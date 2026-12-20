@@ -97,7 +97,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-      - run: python -m pip install --only-binary=:all: uv==0.13.9
+      - run: python -m pip install --only-binary=":all:" uv==0.13.9
       - run: ./scripts/pilot_preview.sh
       - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
         with:
