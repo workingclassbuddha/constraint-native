@@ -15,17 +15,33 @@
 
 Constraint Native is a local Agent Firewall and MCP Security Gateway for Claude Code, Codex CLI, Hermes, configurable OpenClaw adapters, and MCP tools.
 
-One command gives a local agent a governed boundary: a copy of the repo to work in, MCP and tool calls checked against local policy, risky calls blocked, injection-shaped output quarantined, and a signed, offline-verifiable log of activity that passed through the gateway. On macOS an OS sandbox also keeps the agent out of your home folder and the real repo.
+Agents work in a copy of your project. The gateway checks tool calls against your policy, can quarantine suspicious output and signs a log you can verify offline. On supported Macs, an OS sandbox also restricts access to your home folder and the original project.
 
-**New here?** [Verify your first proof in five minutes, without an account](docs/first-proof.md). Once the CLI is installed, run `cna demo first-proof`. It simulates an allowed read and a denied write, then exports a signed receipt you can verify offline with the expected key fingerprint. No agent is launched and neither simulated file operation is executed.
+## Try it without an account
 
-For a real run, use one of the launch commands below. Review `path.json` before sharing a live proof bundle; signed records can still contain private details.
+With Git and Python 3.11+ on macOS or Linux, run
 
 ```bash
-constraint-native launch hermes
-constraint-native launch codex
-constraint-native launch claude
+git clone https://github.com/workingclassbuddha/constraint-native.git
+cd constraint-native
+./quickstart
 ```
+
+Already in a checkout? Run just `./quickstart`. It creates a local `.venv` and downloads pinned Python packages on first use. If you already have a `.venv`, it leaves the installed packages alone.
+
+Look for **ALLOW** on the read, **DENY** on the write and **Two signed trial decisions verified**. The requests are fictional. No agent starts and neither operation runs. [Read the receipt or verify it yourself](docs/first-proof.md).
+
+## Preview your own project
+
+If you have Codex installed, replace the example path below. You can also use `hermes` or `claude`. Claude requires `ANTHROPIC_API_KEY` for an online session.
+
+```bash
+./bin/constraint-native launch codex --preview --workspace "/path/to/project"
+```
+
+Check the files, sandbox and network access before removing `--preview` to launch. **Network access is open by default.** Linux has no OS sandbox around the agent. Only activity that passes through the gateway is covered by its proof. Review `path.json` for private details before sharing it.
+
+[Launch options](#check-a-project-before-launching) · [Build the Mac app](#quickstart) · [Known limitations](docs/known-limitations.md)
 
 **Videos**
 
@@ -121,11 +137,11 @@ script/build_and_run.sh       Codex desktop run-button entrypoint
 
 ## Quickstart
 
-Requirements: macOS on Apple silicon (Linux works policy-only), Python 3.11+, Node 22+, and the Xcode command line tools for the native app. There is no signed app download yet, so install from source:
+For the [proof demo and CLI](#try-it-without-an-account), `./quickstart` is enough. The steps below add the developer tools and link the global `constraint-native` command. You need Python 3.11+ and Node 22+. Building the native app also requires an Apple silicon Mac and Xcode command line tools.
 
 ```bash
 npm install
-python3 -m venv .venv
+[ -d .venv ] || python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -e "services/runtime[dev]"
 npm link

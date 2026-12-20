@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# Account-free walkthrough for a source checkout. Compatible with macOS Bash 3.2.
+set -euo pipefail
+
+if [[ $# -gt 0 ]]; then
+  echo "Usage: ./quickstart"
+  echo "Create .venv if missing, install pinned runtime packages there and verify a sample proof."
+  echo "An existing environment is reused without installing anything. No coding agent runs."
+  [[ $# -eq 1 && ( "$1" == --help || "$1" == -h ) ]] && exit 0
+  exit 2
+fi
+
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
+lock=services/runtime/requirements-runtime.lock
+python=.venv/bin/python
+unset PYTHONHOME
+export PYTHONPATH="$PWD/services/runtime" PYTHONNOUSERSITE=1
+supported() {
+  "$1" -c 'import sys; sys.exit(sys.version_info < (3, 11))' 2>/dev/null
+}
+
+install_help() {
+  echo "To install the pinned packages in .venv and retry, run" >&2
+  echo "  $python -m pip install --only-binary=:all: --require-virtualenv --no-deps -r $lock" >&2
+  echo "  $python -m pip check && ./quickstart" >&2
+}
+
+echo "Constraint Native  |  Your first proof"
+echo
+echo "1. Prepare the local runtime"
+if [[ ! -e .venv && ! -L .venv ]]; then
+  if ! supported python3; then
+    echo "Install Python 3.11 or newer, then run ./quickstart again." >&2
+    exit 1
+  fi
+  echo "Creating .venv and downloading the pinned Python packages."
+  if ! python3 -m venv .venv; then
+    echo "Could not create .venv. Check write access and Python's venv support." >&2
+    exit 1
+  fi
+  if ! "$python" -m pip install --quiet --disable-pip-version-check --no-input \
+      --only-binary=:all: --require-virtualenv --no-deps -r "$lock" || ! "$python" -m pip check; then
+    echo "Setup stopped before the demo. Check your connection and the error above." >&2
+    install_help
+    exit 1
+  fi
+else
+  if [[ ! -f .venv/pyvenv.cfg ]] || ! supported "$python"; then
+    echo "An existing .venv is unusable. Keep it intact and try a fresh checkout with Python 3.11+." >&2
+    exit 1
+  fi
+  if ! "$python" -c 'import runtime.cli' 2>/dev/null; then
+    echo "The existing .venv could not load the runtime. No packages were changed." >&2
+    echo "To check the error, run  PYTHONPATH=services/runtime $python -c 'import runtime.cli'" >&2
+    install_help
+    exit 1
+  fi
+  echo "Using the existing .venv. No downloads needed."
+fi
+
+echo
+echo "2. Check two fictional requests for README.md"
+echo "The policy should allow a read and deny a write. No coding agent will run."
+CNA_PYTHON="$python" ./bin/constraint-native demo first-proof
+
+echo
+echo "3. Preview a project when you're ready"
+case "$(uname -s)" in
+  Darwin) echo "The macOS sandbox is checked at launch. Network access is open by default." ;;
+  Linux) echo "Linux has no OS sandbox here. An agent could read your original files and use the network." ;;
+  *) echo "Live sessions are supported on Apple silicon Macs and on Linux (policy only)."; exit 0 ;;
+esac
+echo "From this checkout, change the project path and choose your installed agent."
+echo "Preview checks the plan without copying the project or starting the agent."
+echo '  ./bin/constraint-native launch codex --preview --workspace "/path/to/project"'
+echo "Use hermes or claude in place of codex if needed. Claude requires ANTHROPIC_API_KEY."
