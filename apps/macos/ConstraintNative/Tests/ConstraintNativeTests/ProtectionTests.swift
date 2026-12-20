@@ -33,3 +33,22 @@ import Testing
   #expect(state.history[0].matches("tools"))
   #expect(!state.history[1].matches("tools"))
 }
+
+@Test func providerChangeSeparatesHostsAndCredentials() throws {
+  let claude = ProjectPermissions()
+  let codex = ProjectPermissions(agent: "codex-cli")
+  #expect(codex.normalized.hosts == ["api.openai.com"])
+  #expect(claude.normalized.hosts == ["api.anthropic.com"])
+  #expect(claude.executable != codex.executable)
+  let json = """
+    {"supported":true, "agents":{"claude":null,"codex":"/opt/homebrew/bin/codex"},
+     "profile":null,"fingerprint":"test","history":[]}
+    """
+  let status = try JSONDecoder().decode(ProtectionStatus.self, from: Data(json.utf8))
+  #expect(status.suggested.isCodex)
+}
+
+@Test func demoRequiresMatchingEvidence() {
+  let evidence = DemoEvidence(before: "a", after: "b", total: 1, unchanged: 1, files: ["note.txt"])
+  #expect(!evidence.intact)
+}

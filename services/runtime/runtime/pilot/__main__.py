@@ -14,6 +14,10 @@ from .workspace import Profile, Snapshot
 
 
 def handle(command, payload):
+    if command == "demo":
+        from .demo import run_demo
+
+        return run_demo()
     file = home() / "profile.json"
     if command in ("preview", "save"):
         profile = Profile.model_validate(payload)
@@ -57,7 +61,7 @@ def main():
         os.environ.pop(key, None)
     command = sys.argv[1]
     try:
-        result = handle(command, {} if command == "run" else json.load(sys.stdin))
+        result = handle(command, {} if command in ("run", "demo") else json.load(sys.stdin))
         if command != "run":
             print(json.dumps(result))
     except Exception as exc:

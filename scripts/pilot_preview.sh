@@ -18,6 +18,8 @@ resources="$app/Contents/Resources"
     "PYTHONPATH=$resources/services/runtime" "$resources/python/bin/python3" -Ps)
   "${clean[@]}" -m runtime.pilot status <<< '{}'
   "${clean[@]}" -m runtime.cli demo first-proof
+  "${clean[@]}" -m runtime.pilot demo > demo.json
+  "${clean[@]}" -c 'import json; r = json.load(open("demo.json")); assert r["demo"]["unchanged"] == r["demo"]["total"] == 6 and len(r["blocked"]) == 1'
 )
 codesign --verify --deep --strict "$app"
 ln -s /Applications "$stage/image/Applications"

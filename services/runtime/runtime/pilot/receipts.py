@@ -21,7 +21,7 @@ from ..schemas import AgentStatus, ExecutionPath, ProofReportRequest
 from ..signing import sha256_json
 from ..state_paths import default_state_dir, ensure_private_dir
 from .broker import AuditStore
-from .workspace import Profile, Snapshot, digest, parent, read_file
+from .workspace import PROVIDERS, Profile, Snapshot, digest, parent, read_file
 
 
 def home():
@@ -80,7 +80,11 @@ def seal(folder, store, run, phase, pending=None):
         phase=phase,
         reviewHash=sha256_json(pending) if pending else None,
         receipt=folder.name,
-        coverage="Gateway file calls and proxy destinations only. OS denials, prompts and provider traffic contents are not recorded.",
+        coverage=(
+            "Simulated agent, real gateway decision. Only the disposable sample files were checked."
+            if phase == "demo"
+            else "Gateway file calls and proxy destinations only. Built-in tools, OS denials, prompts and encrypted traffic contents are outside the receipt."
+        ),
     )
     report = export_proof_report(store, ProofReportRequest(pathKey=run, outDir=str(folder / "proofs")))
     result = report.verification
@@ -139,11 +143,12 @@ def overview(folder):
                     status(folder, "incomplete")
                     return {"id": folder.name, "phase": "incomplete"}
         except BlockingIOError:
-            return {"id": folder.name, "phase": info["phase"]}
+            return {"id": folder.name, "phase": info["phase"], "agent": info.get("agent")}
     if "bundle" not in info:
         return {"id": folder.name, "phase": "incomplete"}
     path, bundle = verified(folder, info)
     permission = next(e.data for e in path.events if e.action == "project:permissions")
+    demo = next((e.data for e in path.events if e.action == "demo:comparison"), None)
     events = [
         e for e in path.events if e.action in ("project:tool", "network:connect", "project:decision", "project:applied")
     ]
@@ -158,9 +163,11 @@ def overview(folder):
         **info,
         "id": folder.name,
         "bundle": str(bundle),
+        "agent": "Simulated agent" if demo else PROVIDERS[permission["profile"]["agent"]].label,
+        "demo": demo,
         "project": permission["profile"]["root"],
         "user": permission["user"],
-        "permissions": permission["profile"],
+        "permissions": None if demo else permission["profile"],
         "skipped": permission["skipped"],
         "started": path.startedAt.isoformat(),
         "seconds": int((path.completedAt - path.startedAt).total_seconds()),

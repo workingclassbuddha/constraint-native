@@ -10,7 +10,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from ..agents.launch import _exact_hostname
 from ..governance import scan_prompt_injection
@@ -62,14 +62,39 @@ class Rule(BaseModel):
     access: Literal["read", "draft", "block"]
 
 
+class Provider(BaseModel):
+    label: str
+    executable: str
+    host: str
+    key: str
+    name: str
+
+
+PROVIDERS = {
+    "claude-code": Provider(
+        label="Claude Code", executable="claude", host="api.anthropic.com", key="ANTHROPIC_API_KEY", name="Anthropic"
+    ),
+    "codex-cli": Provider(
+        label="Codex CLI", executable="codex", host="api.openai.com", key="OPENAI_API_KEY", name="OpenAI"
+    ),
+}
+
+
 class Profile(BaseModel):
     model_config = ConfigDict(extra="forbid")
     root: str
     preset: Literal["read", "review", "custom"] = "review"
     rules: list[Rule] = Field(min_length=1, max_length=200)
+    agent: Literal["claude-code", "codex-cli"] = "claude-code"
     hosts: list[str] = Field(default_factory=lambda: ["api.anthropic.com"], max_length=20)
     retention: int = Field(default=90, ge=1, le=3650)
-    agent: Literal["claude-code"] = "claude-code"
+
+    @model_validator(mode="before")
+    @classmethod
+    def default_destination(cls, data):
+        if isinstance(data, dict) and data.get("agent") == "codex-cli" and "hosts" not in data:
+            return {**data, "hosts": [PROVIDERS["codex-cli"].host]}
+        return data
 
     def check(self):
         root = Path(self.root)
@@ -87,7 +112,7 @@ class Profile(BaseModel):
             or root.is_relative_to(default_state_dir().resolve())
         ):
             raise ValueError("Choose a project outside the firewall's private storage, not your home folder.")
-        if self.preset != "custom" and self.hosts != ["api.anthropic.com"]:
+        if self.preset != "custom" and self.hosts != [PROVIDERS[self.agent].host]:
             raise ValueError("Additional destinations require Custom permissions.")
         if not self.hosts or any(_exact_hostname(host) != host for host in self.hosts):
             raise ValueError("Enter exact, lowercase provider hostnames.")

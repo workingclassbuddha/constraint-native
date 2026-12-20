@@ -111,6 +111,12 @@ class ProjectBroker(SessionBroker):
         if isinstance(path, str) and path in (view.files.keys() | view.drafts.keys()):
             details["path"] = path
         try:
+            # Never advertise a deletion tool or dispatch a filesystem operation.
+            if name == "project_delete":
+                details["tool"] = name
+                if path == ".":
+                    details.update(path=".", target="entire project", fileCount=len(view.files))
+                raise ValueError("Deleting originals is blocked.")
             if self.calls > 1000:
                 raise ValueError("Session tool budget exhausted.")
             if (

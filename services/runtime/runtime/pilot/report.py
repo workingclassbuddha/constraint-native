@@ -5,14 +5,17 @@ from __future__ import annotations
 import json
 
 from ..schemas import ExecutionPath
+from .workspace import PROVIDERS
 
 
 def receipt_lines(path: ExecutionPath):
     permissions = next(e.data for e in path.events if e.action == "project:permissions")
     profile = permissions["profile"]
     final = path.events[-1].data
+    demo = next((e.data for e in path.events if e.action == "demo:comparison"), None)
+    agent = "Simulated agent" if demo else PROVIDERS[profile["agent"]].label
     rows = [
-        "# Claude Code session receipt",
+        f"# {agent} session receipt",
         "",
         "    " + final["phase"].capitalize(),
         "    Local user  " + permissions["user"],
@@ -38,6 +41,10 @@ def receipt_lines(path: ExecutionPath):
             rows.append(
                 f"    {label}  {data.get('tool', 'connection')}  {json.dumps(value, ensure_ascii=False)}  {reason}"
             )
+        elif event.action == "demo:comparison":
+            rows.append(f"    Checked  {data['unchanged']} of {data['total']} originals unchanged")
+            rows.append("    Before   " + data["before"])
+            rows.append("    After    " + data["after"])
         elif event.action == "project:decision":
             for action in ("approved", "discarded"):
                 rows.extend(f"    {action.capitalize()}  {p}" for p in data[action])

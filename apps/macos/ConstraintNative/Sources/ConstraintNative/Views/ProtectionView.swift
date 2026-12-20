@@ -49,7 +49,7 @@ struct ProtectionHome: View {
       } else {
         dashboard
           .sheet(isPresented: $protection.setup) {
-            ProtectionSetup(initial: protection.status?.profile ?? ProjectPermissions())
+            ProtectionSetup(initial: protection.status?.suggested ?? ProjectPermissions())
           }
           .sheet(item: $protection.currentReceipt) { receipt in ReceiptSheet(receipt: receipt) }
       }
@@ -85,7 +85,7 @@ struct ProtectionHome: View {
             Image(systemName: "folder.fill").font(.title2).foregroundStyle(.secondary)
             VStack(alignment: .leading, spacing: 4) {
               Text(profile.root).font(.headline).lineLimit(1).truncationMode(.middle)
-              Text("Claude Code  ·  \(profile.preset == "read" ? "Read only" : profile.preset == "review" ? "Review changes" : "Custom")  ·  \(profile.hosts.joined(separator: ", "))").foregroundStyle(.secondary)
+              Text("\(profile.name)  ·  \(profile.preset == "read" ? "Read only" : profile.preset == "review" ? "Review changes" : "Custom")  ·  \(profile.hosts.joined(separator: ", "))").foregroundStyle(.secondary)
             }
             Spacer()
             Button("Permissions") { protection.setup = true }
@@ -110,7 +110,7 @@ struct ProtectionHome: View {
             Image(systemName: item.bundle == nil ? "doc" : "doc.text.magnifyingglass")
             VStack(alignment: .leading, spacing: 3) {
               Text(item.title).font(.headline)
-              Text(item.started ?? "Claude Code").foregroundStyle(.secondary).font(.caption)
+              Text(item.started ?? item.agentName).foregroundStyle(.secondary).font(.caption)
             }
             Spacer()
             Text(item.label).foregroundStyle(["incomplete", "unverified"].contains(item.phase) ? Color.orange : Color.primary)
@@ -127,6 +127,7 @@ struct ProtectionHome: View {
       HStack {
         Toggle("Open at login", isOn: Binding(get: { protection.login }, set: { _ in protection.toggleLogin() }))
         Spacer()
+        DemoButton()
         Button("Advanced") { store.completeFirstRun(); protection.advanced = true }
       }
     }.padding(26)
@@ -147,14 +148,14 @@ struct ProtectionSetup: View {
 
   init(initial: ProjectPermissions) {
     _profile = State(initialValue: initial)
-    _step = State(initialValue: initial.root.isEmpty ? 0 : 1)
+    _step = State(initialValue: 0)
     _hosts = State(initialValue: initial.hosts.joined(separator: ", "))
   }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 16) {
       Text("STEP \(step + 1) OF 3").font(.caption.bold()).foregroundStyle(.secondary)
-      Text(["Connect an agent", "Choose what Claude can see", "Choose protection"][step]).font(.title.bold())
+      Text(["Connect an agent", "Choose what your agent can see", "Choose protection"][step]).font(.title.bold())
       Group {
         switch step {
         case 0: connection
@@ -181,22 +182,37 @@ struct ProtectionSetup: View {
 
   private var connection: some View {
     VStack(alignment: .leading, spacing: 14) {
-      Label(protection.status?.hasClaude == true ? "Claude Code detected" : "Install Claude Code to launch", systemImage: "terminal")
-        .font(.headline)
-      Text("Claude uses its usual Terminal interface. Its built-in tools are disabled here. Your prompts and files you ask Claude to read can be sent to Anthropic.")
-      Text("Other detected agents are available under Advanced with different coverage.").foregroundStyle(.secondary)
-      ForEach(["codex", "hermes", "openclaw"], id: \.self) { name in
-        if let agents = protection.status?.agents, (agents[name] ?? nil) != nil { Text(name.capitalized) }
+      HStack {
+        Text("See how a deletion is stopped with six sample files.").foregroundStyle(.secondary)
+        Spacer()
+        DemoButton()
       }
       Divider()
-      SecureField(protection.hasKey ? "Replace saved API key (optional)" : "Anthropic API key", text: $key)
-      Text("Stored in your Mac Keychain. Allow access when macOS prompts at launch. Claude subscription login is unavailable in protected mode.").font(.callout).foregroundStyle(.secondary)
-      if protection.hasKey {
-        Button("Remove saved key") {
-          if SecItemDelete(ProviderKey.query as CFDictionary) == errSecSuccess { protection.hasKey = false }
+      Picker("Agent", selection: $profile.agent) {
+        Text("Claude Code").tag("claude-code")
+        Text("Codex CLI").tag("codex-cli")
+      }.pickerStyle(.segmented)
+      .onChange(of: profile.agent) { _, _ in
+        key = ""
+        hosts = profile.defaultHost
+        error = ""
+      }
+      if protection.status?.detected(profile.executable) == true {
+        Label("\(profile.name) detected", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+      } else {
+        Link("Install \(profile.name) to launch ↗", destination: URL(string: profile.isCodex
+          ? "https://developers.openai.com/codex/cli/" : "https://code.claude.com/docs/en/setup")!)
+      }
+      Text("Use \(profile.name) in Terminal. Your prompts and requested files can be sent to \(profile.provider). The receipt covers project tools and proxy destinations.")
+      SecureField(protection.savedKeys.contains(profile.agent) ? "Replace saved key (optional)" : "\(profile.provider) API key", text: $key)
+      Text("Uses API billing and Mac Keychain. Subscription logins are separate. No key is needed for the demo.").font(.callout).foregroundStyle(.secondary)
+      if protection.savedKeys.contains(profile.agent) {
+        Button("Remove saved \(profile.provider) key") {
+          if SecItemDelete(ProviderKey.query(profile) as CFDictionary) == errSecSuccess {
+            protection.savedKeys.remove(profile.agent)
+          } else { error = "Could not remove this key from Keychain." }
         }
       }
-      Link("Claude Code setup guide", destination: URL(string: "https://code.claude.com/docs/en/setup")!)
       if protection.status?.supported != true { Text("Requires Apple silicon and the macOS sandbox.").foregroundStyle(.orange) }
     }
   }
@@ -236,7 +252,7 @@ struct ProtectionSetup: View {
         Text("Review changes").tag("review")
         Text("Custom").tag("custom")
       }.pickerStyle(.segmented).labelsHidden()
-      Text(profile.preset == "read" ? "Claude can read selected text. Drafts are disabled." : "Review drafts before anything touches your project. Deleting or renaming originals is blocked.")
+      Text(profile.preset == "read" ? "Your agent can read selected text. Drafts are disabled." : "Review drafts before anything touches your project. Deleting or renaming originals is blocked.")
       if profile.preset == "custom" {
         ScrollView {
           ForEach($profile.rules) { $rule in
@@ -248,7 +264,7 @@ struct ProtectionSetup: View {
           }
         }.frame(maxHeight: 86)
         TextField("Approved hostnames, separated by commas", text: $hosts)
-      } else { Label("Network limited to api.anthropic.com", systemImage: "network") }
+      } else { Label("Network limited to \(profile.defaultHost)", systemImage: "network") }
       Stepper("Keep receipts, drafts and backups for \(profile.retention) days", value: $profile.retention, in: 1...3650)
       Toggle("Enable notifications for review and protection failures", isOn: $notifications)
       if let preview {
@@ -291,8 +307,8 @@ struct ProtectionSetup: View {
       switch step {
       case 0:
         if !key.isEmpty {
-          try ProviderKey.save(key.trimmingCharacters(in: .whitespacesAndNewlines))
-          protection.hasKey = true
+          try ProviderKey.save(key.trimmingCharacters(in: .whitespacesAndNewlines), for: profile)
+          protection.savedKeys.insert(profile.agent)
           key = ""
         }
         step += 1

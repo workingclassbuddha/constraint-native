@@ -15,7 +15,7 @@ struct ReceiptSheet: View {
       HStack {
         VStack(alignment: .leading, spacing: 6) {
           Text(receipt.title).font(.title.bold())
-          Text("Claude Code  ·  \(receipt.label)").foregroundStyle(.secondary)
+          Text("\(receipt.agentName)  ·  \(receipt.label)").foregroundStyle(.secondary)
         }
         Spacer()
         if receipt.bundle != nil {
@@ -25,7 +25,17 @@ struct ReceiptSheet: View {
       }
       ScrollView {
         VStack(alignment: .leading, spacing: 14) {
-          if let project = receipt.project {
+          if let demo = receipt.demo, demo.intact {
+            GroupBox {
+              VStack(alignment: .leading, spacing: 10) {
+                Label("Delete entire project · Blocked", systemImage: "shield.slash").foregroundStyle(.orange).font(.headline)
+                Text("\(demo.unchanged) of \(demo.total) originals unchanged").font(.title2.bold())
+                ForEach(demo.files, id: \.self) { file in Label(file, systemImage: "checkmark.circle").foregroundStyle(.green) }
+                Text("Before   \(demo.before)\nAfter    \(demo.after)").font(.caption.monospaced()).textSelection(.enabled)
+                Text(receipt.coverage ?? "").foregroundStyle(.secondary)
+              }.frame(maxWidth: .infinity, alignment: .leading).padding(12)
+            }
+          } else if let project = receipt.project {
             Text(project).textSelection(.enabled)
             Text("\(receipt.user ?? "")  ·  \(receipt.started ?? "")  ·  \(receipt.seconds ?? 0) s")
             if let permissions = receipt.permissions {
@@ -143,5 +153,29 @@ struct ReceiptSheet: View {
       try FileManager.default.copyItem(at: URL(fileURLWithPath: folder), to: saved)
       NSWorkspace.shared.activateFileViewerSelecting([saved])
     } catch { self.error = error.localizedDescription }
+  }
+}
+
+struct DemoButton: View {
+  @EnvironmentObject private var protection: ProtectionStore
+  @State private var receipt: SessionReceipt?
+  @State private var running = false
+  @State private var error: String?
+
+  var body: some View {
+    Button(running ? "Verifying…" : "Try deletion demo", systemImage: "play.circle") {
+      running = true
+      Task {
+        defer { running = false }
+        do { receipt = try await protection.demo() }
+        catch { self.error = error.localizedDescription }
+      }
+    }
+    .disabled(running)
+    .help("A simulated agent requests deletion of a temporary sample project. Your files are never opened.")
+    .sheet(item: $receipt) { item in ReceiptSheet(receipt: item) }
+    .alert("Demo unavailable", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
+      Button("Close") { error = nil }
+    } message: { Text(error ?? "") }
   }
 }

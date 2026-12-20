@@ -167,14 +167,32 @@ def test_abrupt_exit_is_incomplete(project):
     assert receipts.overview(folder)["phase"] == "incomplete"
 
 
-def test_terminal_session_through_real_relay(project, monkeypatch, tmp_path):
+@pytest.mark.parametrize("agent_id", ["claude-code", "codex-cli"])
+def test_terminal_session_through_real_relay(project, monkeypatch, tmp_path, agent_id):
+    from runtime.pilot.workspace import PROVIDERS
+
+    provider = PROVIDERS[agent_id]
+    project.agent = agent_id
+    project.hosts = [provider.host]
     stand_in_sandbox(tmp_path, monkeypatch)
-    agent = tmp_path / "fake-claude"
+    agent = tmp_path / ("fake-" + provider.executable)
     agent.write_text("""#!/usr/bin/env python3
 import json, os, sys, subprocess
 assert not os.listdir(".")
-assert sys.argv[sys.argv.index("--tools") + 1] == ""
-server = json.load(open(sys.argv[sys.argv.index("--mcp-config")+1]))["mcpServers"]["constraint_native"]
+if "CODEX_HOME" in os.environ:
+    import tomllib
+    assert os.environ["HOME"] == os.environ["CODEX_HOME"]
+    assert os.environ["OPENAI_API_KEY"] == "fixture" and "ANTHROPIC_API_KEY" not in os.environ
+    assert sys.argv[sys.argv.index("--sandbox") + 1] == "read-only"
+    with open(os.path.join(os.environ["CODEX_HOME"], "config.toml"), "rb") as f:
+        config = tomllib.load(f)
+    assert config["features"]["shell_tool"] is False and config["web_search"] == "disabled"
+    assert config["model_providers"]["protected_openai"]["env_key"] == "OPENAI_API_KEY"
+    server = config["mcp_servers"]["constraint_native"]
+else:
+    assert "OPENAI_API_KEY" not in os.environ
+    assert sys.argv[sys.argv.index("--tools") + 1] == ""
+    server = json.load(open(sys.argv[sys.argv.index("--mcp-config")+1]))["mcpServers"]["constraint_native"]
 p = subprocess.Popen([server["command"], *server["args"]], env=os.environ | server["env"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
 def call(name, **kwargs):
     print(json.dumps(dict(jsonrpc="2.0", id=1, method="tools/call", params=dict(name=name, arguments=kwargs))), file=p.stdin, flush=True)
@@ -186,14 +204,19 @@ p.stdin.close()
 p.wait(timeout=10)
 """)
     agent.chmod(0o700)
-    monkeypatch.setenv("CNA_CLAUDE_EXECUTABLE", str(agent))
+    name = provider.executable.upper()
+    monkeypatch.setenv(f"CNA_{name}_EXECUTABLE", str(agent))
     monkeypatch.setenv("ANTHROPIC_API_KEY", "fixture")
-    monkeypatch.setenv("CNA_ENABLE_LIVE_CLAUDE", "1")
+    monkeypatch.setenv("OPENAI_API_KEY", "fixture")
+    monkeypatch.setenv(f"CNA_ENABLE_LIVE_{name}", "1")
     folder = receipts.home() / ("c" * 32)
     folder.mkdir()
     launcher.run_session(folder, Snapshot(project))
     info = receipts.overview(folder)
     assert info["phase"] == "review"
+    assert info["agent"] == provider.label
+    assert info["permissions"]["hosts"] == [provider.host]
+    assert provider.label in (Path(info["bundle"]) / "report.md").read_text()
     assert info["reads"] == ["note.txt"] and len(info["blocked"]) == 1
     assert info["proposed"] == ["note.txt"]
     assert (Path(project.root) / "note.txt").read_text() == "original"
@@ -280,3 +303,51 @@ raise SystemExit(1)
         check=True,
         timeout=20,
     )
+
+
+def test_demo_is_offline_and_does_not_touch_selected_project(project, monkeypatch):
+    from runtime.pilot import demo
+
+    handle("save", project.model_dump())
+    profile = (receipts.home() / "profile.json").read_bytes()
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("demo must not launch an agent or contact a provider")
+
+    monkeypatch.setattr(launcher.subprocess, "Popen", unexpected)
+    monkeypatch.setattr(ProjectBroker, "start", unexpected)
+    item = handle("demo", {"root": project.root})
+    assert item["demo"]["total"] == item["demo"]["unchanged"] == len(demo.SAMPLE)
+    assert item["demo"]["before"] == item["demo"]["after"]
+    assert item["blocked"] == ["project_delete · Deleting originals is blocked."]
+    assert item["phase"] == "demo" and item["agent"] == "Simulated agent"
+    assert item["applied"] == [] and not item["permissions"]
+    assert receipts.overview(receipts.directory(item["id"])) == item
+    assert (receipts.home() / "profile.json").read_bytes() == profile
+    assert (Path(project.root) / "note.txt").read_text() == "original"
+    assert str(project.root) not in (Path(item["bundle"]) / "path.json").read_text()
+    with pytest.raises(ValueError):
+        receipts.read_review(receipts.directory(item["id"]))
+
+
+def test_demo_refuses_success_if_contents_changed(project, monkeypatch):
+    old = ProjectBroker._answer
+
+    def changed(self, message):
+        result = old(self, message)
+        (self.workspace / "Brief.txt").write_text("different")
+        return result
+
+    monkeypatch.setattr(ProjectBroker, "_answer", changed)
+    with pytest.raises(RuntimeError, match="could not verify"):
+        handle("demo", {})
+    assert receipts.history(90)[0]["phase"] == "incomplete"
+
+
+def test_codex_provider_default(project):
+    values = project.model_dump()
+    values["agent"] = "codex-cli"
+    with pytest.raises(ValueError, match="Custom permissions"):
+        Profile(**values).check()
+    values.pop("hosts")
+    assert Profile(**values).hosts == ["api.openai.com"]

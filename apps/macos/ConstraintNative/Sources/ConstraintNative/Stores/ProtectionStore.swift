@@ -19,10 +19,16 @@ struct ProjectPermissions: Codable, Equatable {
   var retention = 90
   var agent = "claude-code"
 
+  var isCodex: Bool { agent == "codex-cli" }
+  var executable: String { isCodex ? "codex" : "claude" }
+  var name: String { isCodex ? "Codex CLI" : "Claude Code" }
+  var provider: String { isCodex ? "OpenAI" : "Anthropic" }
+  var defaultHost: String { isCodex ? "api.openai.com" : "api.anthropic.com" }
+
   var normalized: Self {
     var value = self
     if preset != "custom" {
-      value.hosts = ["api.anthropic.com"]
+      value.hosts = [defaultHost]
       value.rules = rules.map { ProjectRule(path: $0.path, access: $0.access == "block" ? "block" : preset == "read" ? "read" : "draft") }
     }
     return value
@@ -35,7 +41,17 @@ struct ProjectPreview: Decodable {
   let paths: [String]
 }
 
+struct DemoEvidence: Decodable {
+  let before, after: String
+  let total, unchanged: Int
+  let files: [String]
+  var intact: Bool { before == after && total > 0 && unchanged == total && files.count == total }
+}
+
 struct SessionReceipt: Decodable, Identifiable {
+  let demo: DemoEvidence?
+  let agent: String?
+  var agentName: String { agent ?? permissions?.name ?? "Session" }
   let id: String
   let phase: String
   let bundle, project, user, started, coverage, backups: String?
@@ -44,12 +60,13 @@ struct SessionReceipt: Decodable, Identifiable {
   let reads, proposed, blocked, hosts, applied, discarded: [String]?
 
   var title: String {
-    guard let project else { return "Claude Code" }
+    guard let project else { return agentName }
     return URL(fileURLWithPath: project).lastPathComponent
   }
 
   var label: String {
     switch phase {
+    case "demo": return "Deletion demo"
     case "active": return "Protected session"
     case "starting": return "Checking protection"
     case "review": return "Review changes"
@@ -64,7 +81,7 @@ struct SessionReceipt: Decodable, Identifiable {
 
   func matches(_ query: String) -> Bool {
     let paths = [reads, proposed, applied, discarded, blocked, hosts].compactMap { $0 }.flatMap { $0 }
-    return query.isEmpty || ([title, project ?? "", user ?? "", started ?? "", label] + paths)
+    return query.isEmpty || ([agentName, title, project ?? "", user ?? "", started ?? "", label] + paths)
       .contains { $0.localizedCaseInsensitiveContains(query) }
   }
 }
@@ -87,7 +104,17 @@ struct ProtectionStatus: Decodable {
   let agents: [String: String?]
   let history: [SessionReceipt]
   let fingerprint: String
-  var hasClaude: Bool { (agents["claude"] ?? nil) != nil }
+  func detected(_ executable: String) -> Bool { (agents[executable] ?? nil) != nil }
+  var hasClaude: Bool { detected("claude") }
+  var suggested: ProjectPermissions {
+    if let profile { return profile }
+    var initial = ProjectPermissions()
+    if !hasClaude && detected("codex") {
+      initial.agent = "codex-cli"
+      initial.hosts = [initial.defaultHost]
+    }
+    return initial
+  }
 }
 
 private struct BridgeFailure: LocalizedError {
@@ -141,17 +168,20 @@ enum ProtectionBridge {
 }
 
 enum ProviderKey {
-  static let query: [String: Any] = [
-    kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "app.constraintnative.claude",
+  static func query(_ profile: ProjectPermissions) -> [String: Any] { [
+    kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "app.constraintnative." + profile.executable,
     kSecAttrAccount as String: "api-key"
-  ]
+  ] }
 
-  static var exists: Bool { SecItemCopyMatching(query as CFDictionary, nil) == errSecSuccess }
+  static func exists(_ profile: ProjectPermissions) -> Bool {
+    SecItemCopyMatching(query(profile) as CFDictionary, nil) == errSecSuccess
+  }
 
-  static func save(_ key: String) throws {
+  static func save(_ key: String, for profile: ProjectPermissions) throws {
+    let query = Self.query(profile)
     guard !key.isEmpty else { throw BridgeFailure(message: "Enter an API key.") }
     let values: [String: Any] = [kSecValueData as String: Data(key.utf8)]
-    let result = exists ? SecItemUpdate(query as CFDictionary, values as CFDictionary)
+    let result = exists(profile) ? SecItemUpdate(query as CFDictionary, values as CFDictionary)
       : SecItemAdd(query.merging(values) { _, new in new } as CFDictionary, nil)
     guard result == errSecSuccess else { throw BridgeFailure(message: "Keychain did not save this API key.") }
   }
@@ -165,7 +195,7 @@ final class ProtectionStore: ObservableObject {
   @Published var advanced = false
   @Published var currentReceipt: SessionReceipt?
   @Published var working = false
-  @Published var hasKey = ProviderKey.exists
+  @Published var savedKeys = Set<String>()
   @Published var login = SMAppService.mainApp.status == .enabled
   @Published var notice = ""
   private let root: URL
@@ -178,7 +208,10 @@ final class ProtectionStore: ObservableObject {
   var receipts: [SessionReceipt] { status?.history ?? [] }
   var pending: [SessionReceipt] { receipts.filter { $0.phase == "review" } }
   var active: Bool { receipts.contains { $0.phase == "active" } }
-  var ready: Bool { status?.supported == true && status?.profile != nil && status?.hasClaude == true && hasKey }
+  var ready: Bool {
+    guard let status, let profile = status.profile else { return false }
+    return status.supported && status.detected(profile.executable) && savedKeys.contains(profile.agent)
+  }
   var headline: String {
     if active { return "Protected session active" }
     if status == nil { return issue == nil ? "Checking protection" : "Protection unavailable" }
@@ -211,7 +244,7 @@ final class ProtectionStore: ObservableObject {
       } else { issue = nil }
       seen = Dictionary(uniqueKeysWithValues: next.history.map { ($0.id, $0.phase) })
       status = next
-      hasKey = ProviderKey.exists
+      savedKeys = Set(["codex-cli", "claude-code"].filter { ProviderKey.exists(ProjectPermissions(agent: $0)) })
       if let currentReceipt { self.currentReceipt = receipts.first { $0.id == currentReceipt.id } }
     } catch {
       if status != nil { notify("Protection status unavailable. Check the runtime.") }
@@ -230,6 +263,16 @@ final class ProtectionStore: ObservableObject {
       issue = nil
     }
     return result
+  }
+
+  func demo() async throws -> SessionReceipt {
+    let data = try await ProtectionBridge.invoke(root: root, command: "demo", input: Data())
+    let receipt = try JSONDecoder().decode(SessionReceipt.self, from: data)
+    guard receipt.demo?.intact == true, receipt.blocked?.count == 1, receipt.bundle != nil else {
+      throw BridgeFailure(message: "The sample project could not be verified.")
+    }
+    await refresh()
+    return receipt
   }
 
   func launch() {
