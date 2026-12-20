@@ -1041,7 +1041,11 @@ final class AppStore: ObservableObject {
     pluginReports.first { $0.pluginId == plugin.id }
   }
 
-  private func runtimeRoot() -> URL {
+  private(set) lazy var protectionRoot = resolveRuntimeRoot()
+
+  private func runtimeRoot() -> URL { protectionRoot }
+
+  private func resolveRuntimeRoot() -> URL {
     if let localRoot = localCheckoutRoot() {
       return localRoot
     }

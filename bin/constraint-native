@@ -31,6 +31,14 @@ fi
 PY_LAUNCHER="$REPO_ROOT/scripts/cna_python.sh"
 
 usage() {
+  echo "Constraint Native  |  Local firewall for coding agents"
+  echo
+  if [ -x "$REPO_ROOT/quickstart" ]; then
+    printf 'First time here? Set up the runtime and verify a sample proof with Python 3.11+\n  %q\n\n' "$REPO_ROOT/quickstart"
+  fi
+  local cli="${BASH_SOURCE[0]}"
+  printf 'Try a signed example without an agent or account\n  %q demo first-proof\n\n' "$cli"
+  printf 'Preview your current project without launching an agent\n  %q launch codex --preview\n\n' "$cli"
   cat <<'EOF'
 Usage:
   constraint-native launch {hermes,codex,claude,openclaw} [--workspace PATH]
@@ -42,7 +50,8 @@ Usage:
   constraint-native agents run hermes [--workspace PATH] [--task TEXT] [--timeout-seconds N]
   constraint-native <runtime-cli-args>
 
-Launch opens an interactive protected agent session behind the Constraint Native firewall.
+Launch starts an interactive session. Linux is policy-only with no OS sandbox.
+Network access is open by default. Check the preview before launching.
 Runtime commands (doctor, verify, gauntlet, policy, trust, ...): constraint-native <command> --help
 OpenClaw requires a registered launch command first: constraint-native agents register openclaw --executable /path/to/openclaw
 EOF
@@ -64,7 +73,8 @@ cd "$REPO_ROOT"
 if [ "${1:-}" = "launch" ]; then
   shift
   if [ "$#" -eq 0 ]; then
-    echo "constraint-native: launch requires an agent name" >&2
+    echo "Choose an agent (codex, claude, hermes or openclaw). Try a preview first." >&2
+    printf '  %q launch codex --preview\n' "$0" >&2
     exit 2
   fi
   agent="$1"

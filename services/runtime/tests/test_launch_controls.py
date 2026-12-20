@@ -63,6 +63,23 @@ class TestLaunchControls(TestCase):
         self.assertNotIn("local-fixture", completed.stdout + completed.stderr)
         return json.loads(completed.stdout)
 
+    def test_plain_preview_explains_access_and_only_offers_launch_when_found(self):
+        for found in (True, False):
+            with self.subTest(found=found), patch("runtime.agent_sandbox.macos_sandbox_expected", return_value=False):
+                if not found:
+                    (self.root / "test-agent").unlink()
+                preview = self.gateway.preview_interactive_session(
+                    "codex", InteractiveAgentStartRequest(workspace=str(self.project), includeEnvFiles=True),
+                )
+                text = preview.describe()
+                self.assertIn("connect to any host", text)
+                self.assertIn("outside the gateway proof", text)
+                self.assertIn("may read original files directly", text)
+                self.assertIn("will remain in the saved workspace", text)
+                self.assertEqual("without --preview" in text, found)
+                self.assertEqual("Install the agent" in text, not found)
+        self.assertFalse((self.root / "ran-agent").exists())
+
     def test_linked_launcher_resolves_paths_in_the_callers_directory(self):
         for agent, args, expected in [
             ("codex", [], self.project),

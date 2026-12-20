@@ -4,7 +4,7 @@
 > - **macOS (Apple silicon):** full support, including the agent sandbox.
 > - **Linux:** runs policy-only for now (no OS-level agent sandbox).
 > - **Windows:** not supported.
-> - **No signed app download yet:** install from source and use the CLI. See [known limitations](docs/known-limitations.md).
+> - **Mac developer preview** available through [GitHub Actions](docs/protected-pilot.md). Apple notarization is pending release credentials. See [known limitations](docs/known-limitations.md).
 >
 > Constraint Native is an independent project, not affiliated with or endorsed by Anthropic, OpenAI, Nous Research
 > or the OpenClaw project. Claude Code, Codex, Hermes and OpenClaw are named only to say which agents it works with.
@@ -15,17 +15,41 @@
 
 Constraint Native is a local Agent Firewall and MCP Security Gateway for Claude Code, Codex CLI, Hermes, configurable OpenClaw adapters, and MCP tools.
 
-One command gives a local agent a governed boundary: a copy of the repo to work in, MCP and tool calls checked against local policy, risky calls blocked, injection-shaped output quarantined, and a signed, offline-verifiable log of activity that passed through the gateway. On macOS an OS sandbox also keeps the agent out of your home folder and the real repo.
+Agents work in a copy of your project. The gateway checks tool calls against your policy, can quarantine suspicious output and signs a log you can verify offline. On supported Macs, an OS sandbox also restricts access to your home folder and the original project.
 
-**New here?** [Verify your first proof in five minutes, without an account](docs/first-proof.md). Once the CLI is installed, run `cna demo first-proof`. It simulates an allowed read and a denied write, then exports a signed receipt you can verify offline with the expected key fingerprint. No agent is launched and neither simulated file operation is executed.
+## Mac menu bar pilot
 
-For a real run, use one of the launch commands below. Review `path.json` before sharing a live proof bundle; signed records can still contain private details.
+**What happens if an agent tries to delete your project?** [Watch the 30-second demo](docs/assets/videos/deletion-demo.mp4) · [Check the signed receipt](docs/protected-pilot.md#verify-the-video-receipt)
+
+[Get the Apple silicon preview](docs/protected-pilot.md) and choose **Try deletion demo**. A simulated agent asks the real gateway to delete six disposable files. Check the decision and the before-and-after file hashes. No project, API key or agent installation needed for the demo.
+
+For a protected session, connect **Claude Code** or **Codex CLI** with a provider API key. Choose the files the agent can see. Start from the menu bar, work in Terminal and review drafts before changing originals. Search receipts for gateway decisions and proxy destinations. Only sessions started through this workflow use these permissions. Live provider testing is still required before business use.
+
+## Try it without an account
+
+With Git and Python 3.11+ on macOS or Linux, run
 
 ```bash
-constraint-native launch hermes
-constraint-native launch codex
-constraint-native launch claude
+git clone https://github.com/workingclassbuddha/constraint-native.git
+cd constraint-native
+./quickstart
 ```
+
+Already in a checkout? Run just `./quickstart`. It creates a local `.venv` and downloads pinned Python packages on first use. If you already have a `.venv`, it leaves the installed packages alone.
+
+Look for **ALLOW** on the read, **DENY** on the write and **Two signed trial decisions verified**. The requests are fictional. No agent starts and neither operation runs. [Read the receipt or verify it yourself](docs/first-proof.md).
+
+## Preview your own project
+
+If you have Codex installed, replace the example path below. You can also use `hermes` or `claude`. Claude requires `ANTHROPIC_API_KEY` for an online session.
+
+```bash
+./bin/constraint-native launch codex --preview --workspace "/path/to/project"
+```
+
+Check the files, sandbox and network access before removing `--preview` to launch. **Network access is open by default.** Linux has no OS sandbox around the agent. Only activity that passes through the gateway is covered by its proof. Review `path.json` for private details before sharing it.
+
+[Launch options](#check-a-project-before-launching) · [Build the Mac app](#quickstart) · [Known limitations](docs/known-limitations.md)
 
 **Videos**
 
@@ -58,7 +82,7 @@ Constraint Native is four layers that compose:
 └─────────────────────────────────────────────────────────────┘
 ```
 
-The native app and CLI sit above all four layers. The **Agents** screen is the primary surface: pick an agent, click **Launch Behind Firewall**, and the rest happens automatically.
+The native app and CLI sit above all four layers. The Mac home window and menu bar start the protected pilot. **Advanced** opens the existing console and its separate launch settings.
 
 ## Why This Exists
 
@@ -121,11 +145,11 @@ script/build_and_run.sh       Codex desktop run-button entrypoint
 
 ## Quickstart
 
-Requirements: macOS on Apple silicon (Linux works policy-only), Python 3.11+, Node 22+, and the Xcode command line tools for the native app. There is no signed app download yet, so install from source:
+For the [proof demo and CLI](#try-it-without-an-account), `./quickstart` is enough. The steps below add the developer tools and link the global `constraint-native` command. You need Python 3.11+ and Node 22+. Building the native app also requires an Apple silicon Mac and Xcode command line tools.
 
 ```bash
 npm install
-python3 -m venv .venv
+[ -d .venv ] || python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -e "services/runtime[dev]"
 npm link
@@ -137,7 +161,7 @@ Run the native app:
 npm run macos:run
 ```
 
-The app starts the local Python runtime sidecar in development and connects to `http://127.0.0.1:8765`. The **Agents** screen is the main product surface:
+The app starts the local Python runtime sidecar in development and connects to `http://127.0.0.1:8765`. For the existing multi-agent console choose **Advanced**, then **Agents**. These launches use the legacy containment and recording model.
 
 1. Pick Hermes, Codex CLI, or Claude Code.
 2. Click **Launch Behind Firewall**.
@@ -614,7 +638,7 @@ Run the packaging acceptance lane:
 npm run package:acceptance
 ```
 
-The alpha ships no app download: without Developer ID signing and notarization, Gatekeeper blocks the app on other Macs. Set `CNA_DEVELOPER_ID_APPLICATION` for Developer ID signing and `CNA_NOTARY_PROFILE` for `notarytool` submission. Without those secrets, packaging uses ad-hoc signing and notarization runs in dry-run ZIP mode.
+The [developer preview](docs/protected-pilot.md) uses ad-hoc signing. Gatekeeper may block the download until the app has Developer ID signing and Apple notarization. Set `CNA_DEVELOPER_ID_APPLICATION` for Developer ID signing and `CNA_NOTARY_PROFILE` for `notarytool` submission. Without those secrets, packaging uses ad-hoc signing and notarization runs in dry-run ZIP mode.
 
 ## Live Providers
 
@@ -650,7 +674,7 @@ This is an early local-first runtime for governing coding agents and MCP tools. 
 
 ## Troubleshooting
 
-- `ANTHROPIC_API_KEY isn't set`: protected Claude Code sessions run in `--bare` mode, which signs in only with an API key. Export it in the terminal you launch from; for the Mac app, use `launchctl setenv ANTHROPIC_API_KEY ...` and reopen the app.
+- `ANTHROPIC_API_KEY isn't set`: CLI and Advanced Claude Code sessions run in `--bare` mode, which signs in only with an API key. Export it in the terminal you launch from. The Mac menu bar pilot saves its own key in Keychain through Permissions.
 - `symlinks in the workspace point outside it` (or `hard link to a file outside it`): the agent works on a copy of the project, and a link out of it could hand the agent files from elsewhere. The message lists each one; remove or move them, or launch from a folder without them. Links that stay inside the project are fine. Hard links usually come from a virtual environment or package cache (uv and pnpm make them): recreate it as `.venv`, which isn't copied.
 - `it is (or contains) your home folder`: `launch` uses the current folder as the workspace. `cd` into a project folder first, or pass `--workspace PATH`.
 - `ModuleNotFoundError: runtime`: run `python -m pip install -e "services/runtime[dev]"` or prefix commands with `PYTHONPATH=services/runtime`.
@@ -658,7 +682,7 @@ This is an early local-first runtime for governing coding agents and MCP tools. 
 - `constraint-native: command not found`: run `npm link` from the repository root, or use `./bin/constraint-native`.
 - Native app says runtime offline: press **Start Runtime** in the toolbar. If it reports that port `8765` is being used by another app, quit that app and click **Retry Runtime**.
 - Terminal-launched session shows `Detached` in the app: the proof/session record exists, but the app runtime is not attached to the live process. This is expected after a terminal launch exits or after the runtime restarts.
-- Hermes or Codex opens but returns `HTTP 401` or invalid token: the protected launch worked; re-authenticate the upstream agent (`codex login`, `codex`, or `hermes auth`, depending on the tool) and launch again.
+- Hermes or Codex launched through Advanced opens but returns `HTTP 401` or invalid token: the protected launch worked; re-authenticate the upstream agent (`codex login`, `codex`, or `hermes auth`, depending on the tool) and launch again.
 - Codex says an option is unsupported: make sure you are on the latest committed launcher and run `constraint-native launch codex`, not the low-level `codex exec` command.
 - Plugin enable or grant returns approval required: rerun with `--confirm` or resolve the returned approval id and retry.
 - Live provider smoke fails before step one: set both the provider API key and model environment variable.

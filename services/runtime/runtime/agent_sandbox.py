@@ -45,6 +45,7 @@ class AgentSandboxSpec:
     source_workspace: Path | None = None
     private_tmp: Path | None = None
     offline: bool = False
+    restricted_reads: bool = False
 
 
 # -- environment probes (monkeypatchable in tests) -----------------------------------------------
@@ -164,6 +165,17 @@ def build_agent_profile(spec: AgentSandboxSpec) -> str:
         "",
         "; reads: protect the home, installation, source and state, with narrow session and runtime exceptions",
     ]
+    if spec.restricted_reads:
+        # Only the broker holds project data. Limit process reads to OS dependencies,
+        # explicitly trusted runtimes and disposable session files.
+        # dyld needs the root directory itself and its system caches to bootstrap
+        # Python. A literal directory grant does not grant its descendants.
+        lines += ["(deny file-read*)", '(allow file-read-data (literal "/"))', "(allow file-map-executable)"]
+        for system in ("/System", "/usr/lib", "/usr/share", "/usr/bin", "/bin", "/dev",
+                       "/private/etc", "/private/var/db/timezone", "/private/var/db/dyld",
+                       "/private/var/db/oah", "/Library/Apple", "/Library/Preferences", "/opt/homebrew/Cellar"):
+            lines.append(f'(allow file-read* (subpath "{system}"))')
+        lines += ["(deny appleevent-send)", '(deny process-exec (literal "/usr/bin/osascript"))']
     # Apply broad rules first. An interpreter prefix containing the project must not reopen it,
     # but a runtime inside the project still needs its own narrower grant. A tie goes to deny.
     reads = {_resolved(path): "allow" for path in [*session_dirs, *spec.read_prefixes]}
@@ -197,6 +209,10 @@ def build_agent_profile(spec: AgentSandboxSpec) -> str:
     for path in session_dirs:
         lines.append(f'(allow file-write* (subpath "{quote(path)}"))')
 
+    if spec.restricted_reads and spec.source_workspace:
+        # A trusted executable or interpreter directory must never reopen the project.
+        lines.append(f'(deny file-read* (subpath "{quote(spec.source_workspace)}"))')
+        lines.append(f'(deny file-write* (subpath "{quote(spec.source_workspace)}"))')
     if spec.offline and spec.egress_port is not None:
         raise SandboxUnavailable("offline mode cannot allow an egress proxy")
     if spec.offline or spec.egress_port is not None:

@@ -6,7 +6,18 @@ This five-minute walkthrough uses the real policy evaluator, event signer and CL
 
 ## 1. Run it from the project root
 
-In a fresh source checkout:
+After cloning the repository, run
+
+```sh
+./quickstart
+```
+
+This creates a local `.venv` if needed, installs the pinned packages there and runs the demo. An existing `.venv` is reused without changing installed packages. Once the demo succeeds, the last step prints a preview command you can try later.
+
+**Already installed?** Run `./bin/constraint-native demo first-proof` from the checkout or `cna demo first-proof` with the installed runtime.
+
+<details>
+<summary>Install and run the demo manually in a fresh checkout</summary>
 
 ```sh
 python3 -m venv .venv
@@ -15,7 +26,9 @@ python3 -m venv .venv
 ./bin/constraint-native demo first-proof
 ```
 
-If you already have the project set up, run only the last command. An installed runtime can also use `cna demo first-proof`. The command uses a disposable local signer, database and verification state, then removes them. It saves the public key, the report and signed evidence in a separate scratch folder, and prints where to find them. Use `--out /path/to/new-folder` to keep the result somewhere specific. It won't overwrite a folder.
+</details>
+
+The demo uses a disposable local signer, database and verification state, then removes them. It saves the public key, the report and signed evidence in a separate scratch folder, and prints where to find them. Use `--out /path/to/new-folder` to keep the result somewhere specific. It won't overwrite a folder.
 
 ## 2. Read what the policy decided
 

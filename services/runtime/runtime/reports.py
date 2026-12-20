@@ -144,6 +144,10 @@ def _markdown_report(path: ExecutionPath, summary: PathSummary, *, include_raw_j
         "## Event Timeline",
         "",
     ]
+    if path.events and path.events[-1].action == "project:receipt":
+        from .pilot.report import receipt_lines
+
+        lines = receipt_lines(path)
     for event in path.events:
         lines.extend(_event_lines(event))
     lines.extend(
@@ -209,6 +213,8 @@ def _overall_verdict(path: ExecutionPath, summary: PathSummary) -> str:
 
 def _event_verdict(event: PathEvent) -> str:
     data = event.data
+    if event.action in ("project:tool", "network:connect"):
+        return "Allowed" if data.get("allowed") else "Blocked"
     error_code = data.get("errorCode")
     taint_status = data.get("taintStatus")
     if error_code == "canary_secret_leak":

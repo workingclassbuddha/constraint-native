@@ -37,7 +37,15 @@ def _bind_key_values(argv: list[str]) -> list[str]:
 
 
 def main(argv: list[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(prog="cna", description="Constraint Native local agent OS.")
+    parser = argparse.ArgumentParser(
+        prog="cna",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        description=(
+            "Constraint Native  |  Local firewall for coding agents\n\n"
+            "Verify a sample proof without an agent or account\n  cna demo first-proof\n\n"
+            "Preview your project without starting an agent\n  cna agents launch codex --preview"
+        ),
+    )
     parser.add_argument("--cwd", default=".", help="Repository directory for legacy mock run mode.")
     parser.add_argument("--task", help="Legacy shortcut: run an agent task immediately.")
     parser.add_argument("--max-steps", type=int, default=18)

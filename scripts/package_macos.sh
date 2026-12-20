@@ -8,6 +8,10 @@ IDENTITY="${CNA_DEVELOPER_ID_APPLICATION:-}"
 
 "$ROOT/script/build_and_run.sh" --bundle-only >/dev/null
 
+if [[ "${CNA_EMBED_PYTHON:-0}" == 1 ]]; then
+  "$ROOT/scripts/embed_python.sh"
+fi
+
 if [[ ! -x "$APP/Contents/MacOS/ConstraintNativeStrictRunner" ]]; then
   echo "ConstraintNativeStrictRunner missing from app bundle" >&2
   exit 1

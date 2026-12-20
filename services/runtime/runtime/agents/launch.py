@@ -68,14 +68,21 @@ class LaunchPreview:
         def count(n: int, noun: str) -> str:
             return f"{n} {noun}" if n == 1 else f"{n} {noun}s"
 
+        tools = {
+            "disabled": "Disabled. Tool calls go through the gateway.",
+            "sandboxed-by-agent": "Managed by the agent. These calls are outside the gateway proof.",
+            "ungoverned": "Outside gateway control and recording.",
+            "unknown": "Unverified. Do not assume the gateway records these calls.",
+        }
+        network = "Open. The agent process can connect to any host." if self.network == "open" else self.network
         lines = [
             f"Launch preview  |  {safe(self.agent)}",
             f"  Source        {safe(self.workspace)}",
             f"  Copy plan     {count(self.files, 'file')}, {count(self.links, 'link')}",
             f"  Agent binary  {'Found' if self.executableFound else 'Missing. Install the agent before launching.'}",
             f"  Sandbox       {self.sandbox}",
-            f"  Network       {self.network}",
-            f"  Native tools  {self.nativeTools}",
+            f"  Network       {network}",
+            f"  Built-ins     {tools.get(self.nativeTools, safe(self.nativeTools))}",
         ]
         if self.allowedHosts:
             lines.append("  Proxy hosts   " + ", ".join(safe(host) for host in self.allowedHosts))
@@ -83,9 +90,11 @@ class LaunchPreview:
             lines.append("  Offline       Local tools only. Cloud models and upstream MCP servers will be unavailable.")
         if not self.includeEnvFiles:
             lines.append(f"  Excluded      .env and .env.* including aliases ({self.excludedEnvFiles} omitted from copy)")
-            if self.sandbox == "policy-only":
-                lines.append("  Warning       Without an OS sandbox the agent may read original files directly.")
         elif self.envFiles:
             lines.append(f"  Warning       {count(self.envFiles, 'environment file')} would be copied. Secrets in .env and .env.* will remain in the saved workspace.")
+        if self.sandbox == "policy-only":
+            lines.append("  Warning       Without an OS sandbox the agent may read original files directly.")
         lines.append("No agent started or files copied. Sandbox enforcement is checked at launch.")
+        if self.executableFound:
+            lines.append("Review the plan above. To launch with these settings, repeat the command without --preview.")
         return "\n".join(lines)
