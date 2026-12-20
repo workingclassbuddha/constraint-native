@@ -10,9 +10,7 @@ private enum AppRuntimeBridge {
 private final class ConstraintNativeAppDelegate: NSObject, NSApplicationDelegate {
   func applicationDidFinishLaunching(_ notification: Notification) {
     AppRuntimeBridge.store?.launchRuntimeSidecar()
-    Task {
-      await AppRuntimeBridge.store?.bootstrap()
-    }
+    // Advanced discovery can probe installed executables. Defer it until the console opens.
   }
 
   func applicationWillTerminate(_ notification: Notification) {
@@ -24,6 +22,7 @@ private final class ConstraintNativeAppDelegate: NSObject, NSApplicationDelegate
 struct ConstraintNativeApp: App {
   @NSApplicationDelegateAdaptor(ConstraintNativeAppDelegate.self) private var appDelegate
   @StateObject private var store: AppStore
+  @StateObject private var protection: ProtectionStore
 
   init() {
     NSApplication.shared.appearance = NSAppearance(named: .darkAqua)
@@ -31,11 +30,19 @@ struct ConstraintNativeApp: App {
     AppRuntimeBridge.store = appStore
     appStore.launchRuntimeSidecar()
     _store = StateObject(wrappedValue: appStore)
+    let operatorStore = ProtectionStore(root: appStore.protectionRoot)
+    operatorStore.start()
+    _protection = StateObject(wrappedValue: operatorStore)
   }
 
   var body: some Scene {
-    WindowGroup("Constraint Native") {
-      ContentView()
+    MenuBarExtra(protection.headline, systemImage: protection.active ? "checkmark.shield.fill" : "shield") {
+      ProtectionMenu().environmentObject(protection)
+    }
+
+    Window("Constraint Native", id: "home") {
+      ProtectionHome()
+        .environmentObject(protection)
         .environmentObject(store)
     }
     .commands {

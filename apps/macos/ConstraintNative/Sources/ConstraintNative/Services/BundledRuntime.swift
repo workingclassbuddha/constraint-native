@@ -44,11 +44,21 @@ enum BundledRuntime {
       }
       try manager.moveItem(at: staging, to: target)
     }
+    let embedded = resources.appending(path: "python/bin/python3")
+    if manager.isExecutableFile(atPath: embedded.path) {
+      try (embedded.path + "\n").write(to: home.appending(path: "scripts/embedded-python"), atomically: true, encoding: .utf8)
+    }
     return home
   }
 
+  static var embeddedPython: URL? {
+    guard let python = Bundle.main.resourceURL?.appending(path: "python/bin/python3"),
+          FileManager.default.isExecutableFile(atPath: python.path) else { return nil }
+    return python
+  }
+
   static func isInstalled(in home: URL) -> Bool {
-    FileManager.default.isExecutableFile(atPath: home.appending(path: ".venv/bin/python").path)
+    embeddedPython != nil || FileManager.default.isExecutableFile(atPath: home.appending(path: ".venv/bin/python").path)
   }
 
   static func notInstalledMessage(resources: URL) -> String {

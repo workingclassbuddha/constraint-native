@@ -42,7 +42,8 @@ final class RuntimeProcess {
     let apiToken = UUID().uuidString
     var pythonPath = [repoRoot.appending(path: "services/runtime").path]
     let venv = repoRoot.appending(path: ".venv")
-    if FileManager.default.fileExists(atPath: venv.path) {
+    environment["PYTHONDONTWRITEBYTECODE"] = "1"
+    if BundledRuntime.embeddedPython == nil && FileManager.default.fileExists(atPath: venv.path) {
       environment["VIRTUAL_ENV"] = venv.path
       environment["PATH"] = "\(venv.appending(path: "bin").path):\(environment["PATH"] ?? "/usr/bin:/bin:/usr/sbin:/sbin")"
       if let sitePackages = venvSitePackages(repoRoot: repoRoot) {
@@ -100,6 +101,7 @@ final class RuntimeProcess {
   }
 
   private func pythonExecutable(repoRoot: URL) -> URL {
+    if let embedded = BundledRuntime.embeddedPython { return embedded }
     let candidates = [
       repoRoot.appending(path: ".venv/bin/python"),
       repoRoot.appending(path: ".venv/bin/python3"),

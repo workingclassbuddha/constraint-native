@@ -64,6 +64,10 @@ class _AgentSessionSetup:
 class SessionSetupMixin:
     """Session setup shared by headless and interactive launches: capsule, broker, egress proxy, OS sandbox, signing-key isolation and launch events."""
 
+    broker_type = SessionBroker
+    restricted_reads = False
+    proxy_type = EgressProxy
+
     def _prepare_agent_session(
         self,
         manifest: AgentManifest,
@@ -119,7 +123,7 @@ class SessionSetupMixin:
         )
         self.store.save_capability_grant(grant)
 
-        broker = SessionBroker(
+        broker = self.broker_type(
             store=self.store,
             session_id=session.sessionId,
             path_key=path_key,
@@ -133,7 +137,7 @@ class SessionSetupMixin:
         egress: EgressProxy | None = None
         if interactive and allowed_hosts:
             try:
-                egress = EgressProxy(self.store, path_key, list(allowed_hosts), subject=f"agent:{manifest.agentId}", canaries=canaries).start()
+                egress = self.proxy_type(self.store, path_key, list(allowed_hosts), subject=f"agent:{manifest.agentId}", canaries=canaries).start()
             except OSError as exc:
                 self._stop_broker(session.sessionId)
                 raise AgentGatewayError("Could not start the network proxy. Launch cancelled.") from exc
@@ -228,8 +232,10 @@ class SessionSetupMixin:
             source_workspace=setup.workspace,
             private_tmp=setup.private_tmp,
             offline=setup.offline,
+            restricted_reads=self.restricted_reads,
             # The MCP relay runs inside the sandbox: it needs the runtime source and Python, nothing else of the repo.
-            read_prefixes=[runtime_src, Path(sys.prefix), Path(sys.base_prefix), *agent_sandbox.agent_install_prefixes(command[0], home)],
+            read_prefixes=[runtime_src, Path(sys.prefix), Path(sys.base_prefix), *agent_sandbox.agent_install_prefixes(command[0], home),
+                           *([Path(command[0]).resolve()] if self.restricted_reads else [])],
             broker_socket=setup.broker.socket_path if setup.broker else None,
             egress_port=setup.egress.port if setup.egress else None,
         )

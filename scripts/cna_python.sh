@@ -5,6 +5,12 @@ if [ -n "${CNA_PYTHON:-}" ]; then
   exec "$CNA_PYTHON" "$@"
 fi
 
+if [ -f "scripts/embedded-python" ]; then
+  IFS= read -r embedded < scripts/embedded-python
+  export PYTHONDONTWRITEBYTECODE=1
+  exec "$embedded" "$@"
+fi
+
 if [ -x ".venv/bin/python" ]; then
   exec ".venv/bin/python" "$@"
 fi

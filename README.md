@@ -17,6 +17,10 @@ Constraint Native is a local Agent Firewall and MCP Security Gateway for Claude 
 
 Agents work in a copy of your project. The gateway checks tool calls against your policy, can quarantine suspicious output and signs a log you can verify offline. On supported Macs, an OS sandbox also restricts access to your home folder and the original project.
 
+## Mac menu bar pilot
+
+[Set up a protected Claude Code session](docs/protected-pilot.md) on an Apple silicon Mac. Choose individual files or folders, let Claude propose text edits, and review them before changing originals. Each completed session has a searchable signed receipt. The pilot requires an Anthropic API key and still needs live Mac validation. Sessions started outside this workflow use their own settings.
+
 ## Try it without an account
 
 With Git and Python 3.11+ on macOS or Linux, run
@@ -74,7 +78,7 @@ Constraint Native is four layers that compose:
 └─────────────────────────────────────────────────────────────┘
 ```
 
-The native app and CLI sit above all four layers. The **Agents** screen is the primary surface: pick an agent, click **Launch Behind Firewall**, and the rest happens automatically.
+The native app and CLI sit above all four layers. The Mac home window and menu bar start the protected pilot. **Advanced** opens the existing console and its separate launch settings.
 
 ## Why This Exists
 
@@ -153,7 +157,7 @@ Run the native app:
 npm run macos:run
 ```
 
-The app starts the local Python runtime sidecar in development and connects to `http://127.0.0.1:8765`. The **Agents** screen is the main product surface:
+The app starts the local Python runtime sidecar in development and connects to `http://127.0.0.1:8765`. For the existing multi-agent console choose **Advanced**, then **Agents**. These launches use the legacy containment and recording model.
 
 1. Pick Hermes, Codex CLI, or Claude Code.
 2. Click **Launch Behind Firewall**.
