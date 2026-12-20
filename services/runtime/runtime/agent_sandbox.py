@@ -168,9 +168,12 @@ def build_agent_profile(spec: AgentSandboxSpec) -> str:
     if spec.restricted_reads:
         # Only the broker holds project data. Limit process reads to OS dependencies,
         # explicitly trusted runtimes and disposable session files.
-        lines.append("(deny file-read*)")
+        # dyld needs the root directory itself and its system caches to bootstrap
+        # Python. A literal directory grant does not grant its descendants.
+        lines += ["(deny file-read*)", '(allow file-read-data (literal "/"))', "(allow file-map-executable)"]
         for system in ("/System", "/usr/lib", "/usr/share", "/usr/bin", "/bin", "/dev",
-                       "/private/etc", "/private/var/db/timezone", "/Library/Apple", "/opt/homebrew/Cellar"):
+                       "/private/etc", "/private/var/db/timezone", "/private/var/db/dyld",
+                       "/private/var/db/oah", "/Library/Apple", "/Library/Preferences", "/opt/homebrew/Cellar"):
             lines.append(f'(allow file-read* (subpath "{system}"))')
         lines += ["(deny appleevent-send)", '(deny process-exec (literal "/usr/bin/osascript"))']
     # Apply broad rules first. An interpreter prefix containing the project must not reopen it,
